@@ -432,7 +432,7 @@ export default function TemplatePlanner({
               <div className="flex items-center justify-between gap-2">
                 <p className="text-lg font-semibold">{t.name}</p>
                 {recommended.id === t.id && (
-                  <span className="rounded-full bg-cyan-400/20 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-cyan-200">
+                  <span className="rounded-full bg-cyan-400/20 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-cyan-200">
                     For you
                   </span>
                 )}
@@ -571,12 +571,12 @@ export default function TemplatePlanner({
           Each bucket&apos;s target is shared out by how you actually spent in it. Adjust anything, then apply.
         </p>
         <div className="overflow-x-auto rounded-2xl border border-white/10">
-          <table className="w-full min-w-[520px] text-left text-sm">
+          <table className="w-full text-left text-sm">
             <thead className="bg-slate-900/60 text-xs uppercase tracking-wide text-slate-400">
               <tr>
                 <th className="px-4 py-2 font-medium">Category</th>
-                <th className="px-4 py-2 font-medium">Bucket</th>
-                <th className="px-4 py-2 text-right font-medium">You spent / mo</th>
+                <th className="hidden px-4 py-2 font-medium sm:table-cell">Bucket</th>
+                <th className="hidden px-4 py-2 text-right font-medium sm:table-cell">You spent / mo</th>
                 <th className="px-4 py-2 text-right font-medium">Monthly budget</th>
               </tr>
             </thead>
@@ -594,16 +594,21 @@ export default function TemplatePlanner({
                       <span>
                         {r.icon ? `${r.icon} ` : ""}
                         {r.name}
+                        {/* Phones: bucket and history under the name instead of their own columns. */}
+                        <span className="block text-xs text-slate-400 sm:hidden">
+                          {BUCKETS.find((b) => b.id === r.bucket)!.label}
+                          {r.history > 0 ? ` · spent ${formatRM(r.history)}/mo` : ""}
+                        </span>
                       </span>
                     </label>
                   </td>
-                  <td className="px-4 py-2">
+                  <td className="hidden px-4 py-2 sm:table-cell">
                     <span className="flex items-center gap-2 text-slate-300">
                       <span className="inline-block h-2 w-2 rounded-sm" style={{ background: BUCKET_COLORS[r.bucket] }} />
                       {BUCKETS.find((b) => b.id === r.bucket)!.label}
                     </span>
                   </td>
-                  <td className="px-4 py-2 text-right tabular-nums text-slate-400">{r.history > 0 ? formatRM(r.history) : "—"}</td>
+                  <td className="hidden px-4 py-2 text-right tabular-nums text-slate-400 sm:table-cell">{r.history > 0 ? formatRM(r.history) : "—"}</td>
                   <td className="px-4 py-2 text-right">
                     <input
                       type="number"
@@ -612,7 +617,7 @@ export default function TemplatePlanner({
                       value={r.amount}
                       disabled={!r.include}
                       onChange={(e) => updateRow(r.categoryId, { amount: Number(e.target.value) || 0 })}
-                      className="w-28 rounded-lg border border-white/10 bg-slate-900 px-2 py-1 text-right text-sm tabular-nums text-white outline-none focus:border-cyan-400"
+                      className="w-24 rounded-lg border border-white/10 bg-slate-900 px-2 py-1.5 text-right text-sm tabular-nums sm:w-28 text-white outline-none focus:border-cyan-400"
                       aria-label={`${r.name} monthly budget`}
                     />
                   </td>

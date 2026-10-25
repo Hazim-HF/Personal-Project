@@ -216,3 +216,101 @@ export function updateTransactionCategory(id: string, categoryId: string | null)
     body: JSON.stringify({ categoryId }),
   });
 }
+
+// ---------------------------------------------------------------------------
+// Paper trading
+
+export type PaperCurrency = "MYR" | "USD";
+
+export type PaperPosition = {
+  symbol: string;
+  name: string | null;
+  quantity: number;
+  costBasis: number;
+  avgCost: number;
+  realizedPnl: number;
+};
+
+export type PaperTrade = {
+  id: string;
+  symbol: string;
+  name: string | null;
+  side: "BUY" | "SELL";
+  quantity: number;
+  price: number;
+  fee: number;
+  note: string | null;
+  tradedAt: string;
+  // Profit/loss locked in by a sell (null for buys).
+  realizedPnl: number | null;
+};
+
+export type PaperAccount = {
+  id: string;
+  currency: PaperCurrency;
+  startingCash: number;
+  cash: number;
+  realizedPnl: number;
+  totalFees: number;
+  positions: PaperPosition[];
+  trades: PaperTrade[];
+};
+
+export type Quote = {
+  symbol: string;
+  name: string;
+  price: number;
+  previousClose: number | null;
+  change: number | null;
+  changePct: number | null;
+  currency: string;
+  exchange: string;
+  marketTime: string | null;
+};
+
+export type SymbolMatch = { symbol: string; name: string; exchange: string; currency: PaperCurrency };
+
+export function getPaperPortfolio() {
+  return apiFetch<{ accounts: PaperAccount[] }>("/api/paper");
+}
+
+export type NewPaperTrade = {
+  symbol: string;
+  name?: string;
+  side: "BUY" | "SELL";
+  quantity: number;
+  price: number;
+  fee?: number;
+  note?: string;
+  tradedAt?: string;
+};
+
+export function createPaperTrade(input: NewPaperTrade) {
+  return apiFetch<{ trade: PaperTrade }>("/api/paper/trades", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function deletePaperTrade(id: string) {
+  return apiFetch<{ message: string }>(`/api/paper/trades/${id}`, { method: "DELETE" });
+}
+
+export function updatePaperAccount(currency: PaperCurrency, startingCash: number, reset = false) {
+  return apiFetch<{ message: string }>(`/api/paper/accounts/${currency}`, {
+    method: "PUT",
+    body: JSON.stringify({ startingCash, reset }),
+  });
+}
+
+export function getQuotes(symbols: string[]) {
+  return apiFetch<{ quotes: Record<string, Quote>; errors: string[] }>(
+    `/api/paper/quotes?symbols=${encodeURIComponent(symbols.join(","))}`
+  );
+}
+
+export function searchSymbols(q: string) {
+  return apiFetch<{ results: SymbolMatch[]; unavailable?: boolean }>(
+    `/api/paper/search?q=${encodeURIComponent(q)}`
+  );
+}

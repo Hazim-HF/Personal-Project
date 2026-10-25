@@ -1,106 +1,99 @@
-export default function InvitationPage() {
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { getMe, type EkadContent } from "@/lib/api";
+import { LangToggle, useLang } from "@/lib/i18n";
+import EkadView from "@/app/components/EkadView";
+
+// Sample card shown on the landing page (placeholder couple, nothing saved).
+const SAMPLE: EkadContent = {
+  title: "Walimatul Urus",
+  opening: "Bismillahirrahmanirrahim",
+  hosts: "Encik Ahmad bin Ali\n&\nPuan Siti binti Hassan",
+  invitationText: "Dengan segala hormatnya kami mempersilakan tuan/puan ke majlis perkahwinan puteri kami",
+  closing: "Semoga kehadiran anda menyerikan majlis kami.",
+  dressCode: "Pastel",
+  musicUrl: "",
+  events: [
+    {
+      id: "sample",
+      name: "Majlis Resepsi",
+      date: "2027-04-24",
+      startTime: "11:00",
+      endTime: "16:00",
+      venue: "Dewan Seri Melati",
+      address: "Shah Alam, Selangor",
+      mapsUrl: "",
+      wazeUrl: "",
+    },
+  ],
+  contacts: [],
+  salamKaut: { enabled: false, bankName: "", accountName: "", accountNumber: "", qrImageUrl: "" },
+  rsvp: { enabled: true, deadline: "", maxPax: 5 },
+  wishesEnabled: false,
+  giftsEnabled: false,
+};
+
+export default function LandingPage() {
+  const { t } = useLang();
+  const router = useRouter();
+  const [checking, setChecking] = useState(true);
+
+  // Signed-in couples go straight to their planner.
+  useEffect(() => {
+    getMe()
+      .then(() => router.replace("/planner"))
+      .catch(() => setChecking(false));
+  }, [router]);
+
+  const features = [t("landing.f1"), t("landing.f2"), t("landing.f3"), t("landing.f4")];
+
   return (
-    <main className="min-h-screen bg-paper flex items-center justify-center p-6">
-      <div className="relative w-full max-w-[430px] min-h-[760px] overflow-hidden rounded-sm bg-[linear-gradient(180deg,var(--color-paper-light)_0%,var(--color-paper)_100%)] shadow-2xl border border-paper-edge">
-        {/* Floral corners */}
-        <div className="absolute top-0 left-0 w-40 h-40 opacity-90">
-          <div className="absolute top-[-20px] left-[-20px] w-28 h-28 rounded-full bg-purple-300/60 blur-xl" />
-          <div className="absolute top-8 left-8 w-20 h-20 rounded-full bg-fuchsia-200/70 blur-lg" />
-          <div className="absolute top-4 left-16 w-12 h-12 rounded-full bg-violet-500/30 blur-md" />
-          <div className="absolute top-16 left-0 w-14 h-14 rounded-full bg-lime-200/40 blur-md" />
+    <main className="min-h-screen bg-paper">
+      <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
+        <span className="font-script text-4xl leading-none text-plum">{t("app.name")}</span>
+        <LangToggle />
+      </header>
+
+      <section className="mx-auto grid max-w-6xl items-center gap-10 px-6 pb-16 pt-6 lg:grid-cols-2">
+        <div>
+          <p className="text-sm font-medium uppercase tracking-[0.2em] text-lavender">{t("app.tagline")}</p>
+          <h1 className="mt-3 font-serif text-5xl leading-tight text-ink-strong">{t("landing.title")}</h1>
+          <p className="mt-4 text-lg leading-8 text-ink">{t("landing.subtitle")}</p>
+          <ul className="mt-6 space-y-2">
+            {features.map((f) => (
+              <li key={f} className="flex items-start gap-2 text-ink">
+                <span className="mt-0.5 text-gold">✦</span>
+                {f}
+              </li>
+            ))}
+          </ul>
+          <Link
+            href={checking ? "/planner" : "/login?next=/planner"}
+            className="mt-8 inline-block rounded-full bg-lavender px-8 py-3.5 font-semibold text-white shadow-lg transition hover:opacity-90 dark:text-paper"
+          >
+            {t("landing.cta")} →
+          </Link>
         </div>
 
-        <div className="absolute top-0 right-0 w-44 h-44 opacity-90">
-          <div className="absolute top-[-10px] right-[-20px] w-28 h-28 rounded-full bg-violet-300/60 blur-xl" />
-          <div className="absolute top-10 right-8 w-20 h-20 rounded-full bg-purple-200/70 blur-lg" />
-          <div className="absolute top-2 right-16 w-12 h-12 rounded-full bg-indigo-500/30 blur-md" />
-          <div className="absolute top-16 right-0 w-14 h-14 rounded-full bg-green-200/40 blur-md" />
+        <div className="relative mx-auto h-[640px] w-full max-w-[360px] overflow-hidden rounded-[2.5rem] border-[6px] border-ink-strong/80 shadow-2xl">
+          <EkadView
+            mode="preview"
+            data={{
+              slug: "contoh",
+              theme: "lavender",
+              content: SAMPLE,
+              couple: { brideName: "Aisyah", groomName: "Adam", weddingDate: "2027-04-24" },
+              wishes: [],
+              gifts: [],
+              guest: null,
+              rsvpOpen: true,
+            }}
+          />
         </div>
-
-        <div className="absolute bottom-0 left-0 w-36 h-36 opacity-85">
-          <div className="absolute bottom-[-20px] left-[-12px] w-24 h-24 rounded-full bg-purple-300/50 blur-xl" />
-          <div className="absolute bottom-8 left-8 w-16 h-16 rounded-full bg-fuchsia-200/60 blur-lg" />
-          <div className="absolute bottom-3 left-16 w-10 h-10 rounded-full bg-green-200/40 blur-md" />
-        </div>
-
-        <div className="absolute bottom-0 right-0 w-36 h-36 opacity-85">
-          <div className="absolute bottom-[-20px] right-[-12px] w-24 h-24 rounded-full bg-violet-300/50 blur-xl" />
-          <div className="absolute bottom-8 right-8 w-16 h-16 rounded-full bg-purple-200/60 blur-lg" />
-          <div className="absolute bottom-3 right-16 w-10 h-10 rounded-full bg-green-200/40 blur-md" />
-        </div>
-
-        {/* Soft paper texture */}
-        <div className="absolute inset-0 opacity-30 bg-[radial-gradient(circle_at_20%_20%,var(--color-paper-glow)_0%,transparent_32%),radial-gradient(circle_at_80%_30%,var(--color-paper-glow)_0%,transparent_28%),radial-gradient(circle_at_50%_80%,var(--color-paper-glow)_0%,transparent_30%)]" />
-
-        <div className="relative z-10 flex min-h-[760px] flex-col items-center px-8 py-10 text-center">
-          <p className="text-[28px] text-plum leading-none mb-6" style={{ fontFamily: "cursive" }}>
-            بسم الله الرحمن الرحيم
-          </p>
-
-          <p className="text-[15px] leading-7 tracking-[0.12em] uppercase text-ink max-w-[280px]">
-            Please join us to celebrate the wedding of:
-          </p>
-
-          {/* Couple section */}
-          <div className="relative mt-10 mb-10 flex items-center justify-center">
-            <div className="absolute w-[170px] h-[170px] rounded-full border-[3px] border-[#d5b24b]" />
-            <div className="absolute w-[184px] h-[184px] rounded-full border border-[#e9d48b]" />
-
-            <div className="absolute -top-3 -left-2 w-16 h-16 rounded-full bg-pink-200/80 blur-md" />
-            <div className="absolute top-0 -left-4 w-10 h-10 rounded-full bg-violet-300/70 blur-sm" />
-            <div className="absolute -bottom-1 right-0 w-14 h-14 rounded-full bg-purple-300/70 blur-md" />
-            <div className="absolute bottom-2 right-6 w-8 h-8 rounded-full bg-blue-200/70 blur-sm" />
-
-            <div className="relative px-10 py-12">
-              <h1
-                className="text-[40px] leading-[1.1] text-ink-strong"
-                style={{ fontFamily: "Georgia, serif", fontStyle: "italic" }}
-              >
-                Hazim
-                <br />
-                <span className="text-[34px]">&amp;</span>
-                <br />
-                Olivia
-              </h1>
-            </div>
-          </div>
-
-          {/* Date */}
-          <p className="text-[14px] tracking-[0.25em] text-ink font-medium">
-            APRIL
-          </p>
-
-          <div className="mt-2 flex items-center justify-center gap-4 w-full">
-            <div className="flex-1 max-w-[120px]">
-              <div className="h-[2px] bg-[#d5b24b] mb-2" />
-              <p className="text-[14px] tracking-[0.08em] text-ink">SATURDAY</p>
-            </div>
-
-            <div className="px-1">
-              <p className="text-[64px] leading-none text-lavender font-light">26</p>
-            </div>
-
-            <div className="flex-1 max-w-[120px]">
-              <div className="h-[2px] bg-[#d5b24b] mb-2" />
-              <p className="text-[14px] tracking-[0.08em] text-ink">AT 08:00 PM</p>
-            </div>
-          </div>
-
-          <p className="mt-2 text-[18px] tracking-[0.18em] text-ink">2025</p>
-
-          {/* Venue */}
-          <div className="mt-12 text-ink">
-            <h2 className="text-[28px] font-semibold leading-tight" style={{ fontFamily: "Georgia, serif" }}>
-              Liceria Grand Ballroom
-            </h2>
-            <p className="mt-3 text-[18px] leading-8">
-              123 Anywhere St., Any City,
-              <br />
-              ST 12345
-            </p>
-          </div>
-        </div>
-      </div>
+      </section>
     </main>
   );
 }

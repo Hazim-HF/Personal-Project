@@ -2,18 +2,57 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import type { ReactNode } from "react";
 import { logout } from "@/lib/api";
 
+const icon = (d: ReactNode) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden>
+    {d}
+  </svg>
+);
+
 const NAV_LINKS = [
-  { href: "/dashboard", label: "Dashboard" },
-  { href: "/transactions", label: "Transactions" },
-  { href: "/budgets", label: "Budgets" },
-  { href: "/accounts", label: "Accounts" },
+  {
+    href: "/dashboard",
+    label: "Dashboard",
+    short: "Home",
+    icon: icon(<path d="M3 13h8V3H3v10zm10 8h8V11h-8v10zM3 21h8v-6H3v6zm10-18v6h8V3h-8z" />),
+  },
+  {
+    href: "/transactions",
+    label: "Transactions",
+    short: "Activity",
+    icon: icon(<path d="M7 7h13M7 7l3-3M7 7l3 3M17 17H4m13 0l-3-3m3 3l-3 3" />),
+  },
+  {
+    href: "/budgets",
+    label: "Budgets",
+    short: "Budgets",
+    icon: icon(
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 3v9l6.4 6.4" />
+      </>
+    ),
+  },
+  {
+    href: "/accounts",
+    label: "Accounts",
+    short: "Accounts",
+    icon: icon(<path d="M3 10l9-6 9 6M5 10v8m4-8v8m6-8v8m4-8v8M3 21h18" />),
+  },
+  {
+    href: "/paper-trading",
+    label: "Paper Trading",
+    short: "Trading",
+    icon: icon(<path d="M3 17l6-6 4 4 8-8m0 0h-5m5 0v5" />),
+  },
 ];
 
 export default function AppNav() {
   const pathname = usePathname();
   const router = useRouter();
+  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
   async function handleLogout() {
     await logout();
@@ -21,44 +60,71 @@ export default function AppNav() {
   }
 
   return (
-    <header className="flex flex-wrap items-center justify-between gap-4 rounded-full border border-white/10 bg-white/5 px-5 py-3 backdrop-blur-md">
-      <div className="flex items-center gap-3">
-        <a
-          href="https://portfolio.hazimfitri.com"
-          className="text-lg font-semibold tracking-wide text-white transition hover:text-cyan-300"
-        >
-          Hazim<span className="text-fuchsia-400">.</span>
-        </a>
-        <div className="h-6 w-px bg-white/15" />
-        <div>
-          <p className="text-sm font-semibold tracking-wide text-white">Finance Tracker</p>
-          <p className="text-xs text-slate-400">Personal wealth, simplified</p>
+    <>
+      <header className="flex items-center justify-between gap-4 rounded-full border border-white/10 bg-white/5 px-5 py-3 backdrop-blur-md">
+        <div className="flex min-w-0 items-center gap-3">
+          <a
+            href="https://portfolio.hazimfitri.com"
+            className="text-lg font-semibold tracking-wide text-white transition hover:text-cyan-300"
+          >
+            Hazim<span className="text-fuchsia-400">.</span>
+          </a>
+          <div className="h-6 w-px bg-white/15" />
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold tracking-wide text-white">Finance Tracker</p>
+            <p className="hidden text-xs text-slate-400 sm:block">Personal wealth, simplified</p>
+          </div>
         </div>
-      </div>
 
-      <nav className="flex items-center gap-1 text-sm text-slate-300">
-        {NAV_LINKS.map((link) => {
-          const active = pathname === link.href || pathname.startsWith(`${link.href}/`);
-          return (
+        {/* Desktop: links in the header. Phones use the tab bar below. */}
+        <nav className="hidden items-center gap-1 text-sm text-slate-300 md:flex" aria-label="Main">
+          {NAV_LINKS.map((link) => (
             <Link
               key={link.href}
               href={link.href}
-              className={`rounded-full px-4 py-2 font-medium transition ${
-                active ? "bg-white text-slate-950" : "text-slate-300 hover:text-white"
+              aria-current={isActive(link.href) ? "page" : undefined}
+              className={`whitespace-nowrap rounded-full px-4 py-2 font-medium transition ${
+                isActive(link.href) ? "bg-white text-slate-950" : "text-slate-300 hover:text-white"
               }`}
             >
               {link.label}
             </Link>
-          );
-        })}
-      </nav>
+          ))}
+        </nav>
 
-      <button
-        onClick={handleLogout}
-        className="rounded-full border border-white/10 px-4 py-2 text-sm text-slate-200 transition hover:bg-white/10"
+        <button
+          onClick={handleLogout}
+          className="shrink-0 whitespace-nowrap rounded-full border border-white/10 px-4 py-2 text-sm text-slate-200 transition hover:bg-white/10"
+        >
+          Sign Out
+        </button>
+      </header>
+
+      {/* Phones: app-style tab bar, always within thumb reach. */}
+      <nav
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-slate-950/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
+        aria-label="Main"
       >
-        Sign Out
-      </button>
-    </header>
+        <ul className="grid grid-cols-5">
+          {NAV_LINKS.map((link) => {
+            const active = isActive(link.href);
+            return (
+              <li key={link.href}>
+                <Link
+                  href={link.href}
+                  aria-current={active ? "page" : undefined}
+                  className={`flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 py-2 text-[11px] font-medium transition ${
+                    active ? "text-cyan-300" : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {link.icon}
+                  <span className="truncate">{link.short}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+    </>
   );
 }

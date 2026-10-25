@@ -47,7 +47,7 @@ export default function DashboardPage() {
   }, [router]);
 
   return (
-    <main className="min-h-screen bg-slate-950 px-6 py-8 text-white lg:px-8">
+    <main className="min-h-screen bg-slate-950 px-4 pt-6 pb-tabbar text-white sm:px-6 lg:px-8">
       <div className="mx-auto max-w-6xl">
         <AppNav />
 

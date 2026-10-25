@@ -9,13 +9,21 @@
   --color-paper-glow: #ffffff;
   --color-ink: #4b4347;
   --color-ink-strong: #4b3d46;
+  --color-ink-muted: #7b7178;
   --color-plum: #6f5477;
   --color-lavender: #7a5aa5;
+  --color-gold: #b8922f;
+  --color-good: #2f7d4f;
+  --color-warn: #a86a12;
+  --color-bad: #b23b3b;
 }
 
 @theme inline {
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-serif: var(--font-cormorant), Georgia, serif;
+  --font-script: var(--font-great-vibes), cursive;
+  --font-arabic: var(--font-amiri), serif;
 }
 
 :root {
@@ -32,12 +40,167 @@
   --color-paper-glow: #3d3447;
   --color-ink: #ddd4dc;
   --color-ink-strong: #f1e9f0;
+  --color-ink-muted: #a89ea7;
   --color-plum: #d4b6dd;
   --color-lavender: #b9a0e0;
+  --color-gold: #d8b45a;
+  --color-good: #6fcf97;
+  --color-warn: #e0a84a;
+  --color-bad: #ef7d7d;
 }
 
 body {
   background: var(--color-paper);
   color: var(--color-ink);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+/* ------------------------------------------------------------------------ */
+/* E-kad themes. Each card sets data-ekad="<theme>" and reads these tokens,  */
+/* with its own dark-mode steps.                                             */
+
+.ekad {
+  --k-bg: #efedf2;
+  --k-card: #f7f6fa;
+  --k-edge: #e6e0ea;
+  --k-ink: #4b4347;
+  --k-strong: #3f3240;
+  --k-muted: #7b7178;
+  --k-accent: #7a5aa5;
+  --k-accent-ink: #ffffff;
+  --k-gold: #c9a227;
+  --k-soft: rgba(122, 90, 165, 0.1);
+  background: var(--k-bg);
+  color: var(--k-ink);
+}
+
+.ekad[data-ekad="emerald"] {
+  --k-bg: #f2f0e8;
+  --k-card: #fbfaf4;
+  --k-edge: #e2dccb;
+  --k-ink: #34413b;
+  --k-strong: #123f34;
+  --k-muted: #6b766f;
+  --k-accent: #0f5c4a;
+  --k-accent-ink: #fbfaf4;
+  --k-gold: #b8913f;
+  --k-soft: rgba(15, 92, 74, 0.08);
+}
+
+.ekad[data-ekad="ivory"] {
+  --k-bg: #f5f1ea;
+  --k-card: #fffdf8;
+  --k-edge: #e8dfd2;
+  --k-ink: #4a4239;
+  --k-strong: #2f2923;
+  --k-muted: #857a6d;
+  --k-accent: #8a6d4b;
+  --k-accent-ink: #fffdf8;
+  --k-gold: #b89b72;
+  --k-soft: rgba(138, 109, 75, 0.08);
+}
+
+:root[data-theme="dark"] .ekad {
+  --k-bg: #16131a;
+  --k-card: #221d28;
+  --k-edge: #3a3340;
+  --k-ink: #ddd4dc;
+  --k-strong: #f3ebf2;
+  --k-muted: #a89ea7;
+  --k-accent: #b9a0e0;
+  --k-accent-ink: #1b1620;
+  --k-gold: #d8b45a;
+  --k-soft: rgba(185, 160, 224, 0.12);
+}
+
+:root[data-theme="dark"] .ekad[data-ekad="emerald"] {
+  --k-bg: #0a1e19;
+  --k-card: #0f2b24;
+  --k-edge: #1f4238;
+  --k-ink: #dfe7e1;
+  --k-strong: #f4efe0;
+  --k-muted: #9fb2a8;
+  --k-accent: #7fd1b5;
+  --k-accent-ink: #0a1e19;
+  --k-gold: #d8b46a;
+  --k-soft: rgba(127, 209, 181, 0.1);
+}
+
+:root[data-theme="dark"] .ekad[data-ekad="ivory"] {
+  --k-bg: #191612;
+  --k-card: #24201b;
+  --k-edge: #3a332b;
+  --k-ink: #e9e1d5;
+  --k-strong: #f7f0e4;
+  --k-muted: #b0a493;
+  --k-accent: #d8b48a;
+  --k-accent-ink: #191612;
+  --k-gold: #d8b48a;
+  --k-soft: rgba(216, 180, 138, 0.1);
+}
+
+/* Cover lifts away when the guest opens the card. */
+.ekad-cover {
+  transition: transform 900ms cubic-bezier(0.7, 0, 0.2, 1), opacity 900ms ease;
+}
+.ekad-cover[data-open="true"] {
+  transform: translateY(-100%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+@keyframes ekad-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.ekad-rise {
+  animation: ekad-rise 900ms ease both;
+}
+
+@keyframes ekad-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+.ekad-float {
+  animation: ekad-float 4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ekad-cover,
+  .ekad-rise,
+  .ekad-float {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Phones: form fields at 16px so iOS Safari doesn't zoom in when one is
+   tapped. Unlayered, so it wins over the text-xs/text-sm utilities. */
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* Room for the fixed mobile tab bar plus the phone's home-indicator area. */
+.pb-tabbar {
+  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+}
+@media (min-width: 768px) {
+  .pb-tabbar {
+    padding-bottom: 2rem;
+  }
 }

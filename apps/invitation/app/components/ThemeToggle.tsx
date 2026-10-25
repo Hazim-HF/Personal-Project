@@ -20,7 +20,7 @@ export default function ThemeToggle() {
       onClick={toggle}
       aria-label="Toggle dark mode"
       title="Toggle dark mode"
-      className="fixed bottom-5 right-5 z-50 flex h-11 w-11 items-center justify-center rounded-full border border-paper-edge bg-paper-light text-ink shadow-xl transition hover:scale-[1.05]"
+      className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-50 md:bottom-5 md:right-5 flex h-11 w-11 items-center justify-center rounded-full border border-paper-edge bg-paper-light text-ink shadow-xl transition hover:scale-[1.05]"
     >
       {/* Sun: shown in dark mode */}
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="hidden h-5 w-5 dark:block">

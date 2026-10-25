@@ -174,7 +174,7 @@ export default function BudgetsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-950 px-6 py-8 text-white lg:px-8">
+    <main className="min-h-screen bg-slate-950 px-4 pt-6 pb-tabbar text-white sm:px-6 lg:px-8">
       <div className="mx-auto max-w-5xl">
         <AppNav />
 
@@ -226,7 +226,7 @@ export default function BudgetsPage() {
         </div>
 
         {plannerOpen && (
-          <section className="mb-8 rounded-[2rem] border border-white/10 bg-white/5 p-6">
+          <section className="mb-8 rounded-[2rem] border border-white/10 bg-white/5 p-4 sm:p-6">
             <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-lg font-semibold">Budget templates</h2>
@@ -245,7 +245,7 @@ export default function BudgetsPage() {
         {showForm && (
           <form
             onSubmit={handleCreate}
-            className="mb-8 grid gap-4 rounded-[2rem] border border-white/10 bg-white/5 p-6 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+            className="mb-8 grid gap-4 rounded-[2rem] border border-white/10 bg-white/5 p-4 sm:p-6 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
           >
             <div>
               <label className="mb-1 block text-sm text-slate-300">Category</label>
@@ -367,30 +367,30 @@ export default function BudgetsPage() {
                   {unbudgeted.map((s) => (
                     <li
                       key={s.category?.id ?? "uncategorized"}
-                      className="flex items-center justify-between gap-4 px-6 py-3"
+                      className="flex items-center justify-between gap-3 px-4 py-3 sm:px-6"
                     >
-                      <div className="flex items-center gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
                         <span className="text-xl">{s.category?.icon ?? "❔"}</span>
-                        <div>
-                          <p className="font-medium">{s.category?.name ?? "Uncategorized"}</p>
+                        <div className="min-w-0">
+                          <p className="truncate font-medium">{s.category?.name ?? "Uncategorized"}</p>
                           <p className="text-xs text-slate-400">
                             {s.count} transaction{s.count === 1 ? "" : "s"}
                           </p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-4">
+                      <div className="flex shrink-0 flex-col items-end gap-1.5 sm:flex-row sm:items-center sm:gap-4">
                         <p className="font-semibold tabular-nums text-rose-400">{formatMoney(s.spent)}</p>
                         {s.category ? (
                           <button
                             onClick={() => openForm(s.category!.id)}
-                            className="rounded-full border border-white/10 px-3 py-1 text-xs text-slate-200 hover:bg-white/10"
+                            className="rounded-full border border-white/10 px-3 py-1.5 text-xs text-slate-200 hover:bg-white/10"
                           >
                             Set budget
                           </button>
                         ) : (
                           <Link
                             href="/transactions"
-                            className="rounded-full border border-white/10 px-3 py-1 text-xs text-slate-200 hover:bg-white/10"
+                            className="rounded-full border border-white/10 px-3 py-1.5 text-xs text-slate-200 hover:bg-white/10"
                           >
                             Categorize
                           </Link>
@@ -512,7 +512,7 @@ function BudgetRow({
               <button
                 onClick={() => setEditing(true)}
                 disabled={busy}
-                className="rounded-full border border-white/10 px-3 py-1 text-xs text-slate-200 hover:bg-white/10"
+                className="rounded-full border border-white/10 px-3 py-1.5 text-xs text-slate-200 hover:bg-white/10"
               >
                 Edit
               </button>

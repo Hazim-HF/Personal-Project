@@ -84,13 +84,13 @@ export default function NewTransactionPage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-950 px-6 py-8 text-white lg:px-8">
+    <main className="min-h-screen bg-slate-950 px-4 pt-6 pb-tabbar text-white sm:px-6 lg:px-8">
       <div className="mx-auto max-w-xl">
         <AppNav />
 
         <Link
           href="/transactions"
-          className="mt-8 inline-block text-sm text-slate-400 transition hover:text-white"
+          className="mt-6 inline-block py-2 text-sm text-slate-400 transition hover:text-white"
         >
           ← Back to transactions
         </Link>
@@ -106,7 +106,7 @@ export default function NewTransactionPage() {
         )}
 
         {!loading && accounts.length > 0 && (
-          <form onSubmit={handleSubmit} className="space-y-5 rounded-[2rem] border border-white/10 bg-white/5 p-6">
+          <form onSubmit={handleSubmit} className="space-y-5 rounded-[2rem] border border-white/10 bg-white/5 p-4 sm:p-6">
             <div className="flex gap-2 rounded-full border border-white/10 bg-slate-900/70 p-1 text-sm">
               {(["EXPENSE", "INCOME", "TRANSFER"] as TransactionType[]).map((t) => (
                 <button

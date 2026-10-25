@@ -53,3 +53,23 @@ body {
   color: var(--color-white);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* Phones: form fields at 16px so iOS Safari doesn't zoom in when one is
+   tapped. Unlayered, so it wins over the text-xs/text-sm utilities. */
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* Room for the fixed mobile tab bar plus the phone's home-indicator area. */
+.pb-tabbar {
+  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+}
+@media (min-width: 768px) {
+  .pb-tabbar {
+    padding-bottom: 2rem;
+  }
+}

@@ -56,7 +56,7 @@ export default function NewVehiclePage() {
       <div className="mx-auto max-w-xl">
         <AppNav />
 
-        <Link href="/dashboard" className="mt-8 inline-block text-sm text-slate-400 transition hover:text-white">
+        <Link href="/dashboard" className="mt-6 inline-block py-2 text-sm text-slate-400 transition hover:text-white">
           ← Back to dashboard
         </Link>
         <h1 className="mb-8 mt-1 text-2xl font-semibold">Add Vehicle</h1>

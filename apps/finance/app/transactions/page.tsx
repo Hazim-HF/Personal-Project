@@ -61,6 +61,48 @@ export default function TransactionsPage() {
     }
   }
 
+  const primaryText = (tx: Transaction) => tx.description || tx.merchant || tx.category?.name || tx.type;
+
+  const amount = (tx: Transaction) => (
+    <span
+      className={`shrink-0 whitespace-nowrap font-semibold tabular-nums ${
+        tx.type === "INCOME" ? "text-emerald-400" : tx.type === "EXPENSE" ? "text-rose-400" : "text-slate-200"
+      }`}
+    >
+      {tx.type === "EXPENSE" ? "-" : tx.type === "INCOME" ? "+" : ""}
+      {formatMoney(tx.amount, tx.currency)}
+    </span>
+  );
+
+  // The category dropdown (transfers have none), with its saving/error state.
+  const categoryControl = (tx: Transaction, className = "") => (
+    <div className={className}>
+      {tx.type === "TRANSFER" ? (
+        <p className="text-slate-500">—</p>
+      ) : (
+        <select
+          value={tx.category?.id ?? ""}
+          disabled={savingId === tx.id}
+          onChange={(e) => changeCategory(tx, e.target.value || null)}
+          className={`${selectClass} max-w-full`}
+          aria-label={`Category for ${primaryText(tx)}`}
+        >
+          <option value="">Uncategorized</option>
+          {categories
+            .filter((category) => category.type === tx.type)
+            .map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.icon ? `${category.icon} ` : ""}
+                {category.name}
+              </option>
+            ))}
+        </select>
+      )}
+      {savingId === tx.id && <p className="mt-1 text-xs text-slate-400">Saving…</p>}
+      {rowError?.id === tx.id && <p className="mt-1 text-xs text-rose-400">{rowError.message}</p>}
+    </div>
+  );
+
   useEffect(() => {
     async function load() {
       try {
@@ -88,7 +130,7 @@ export default function TransactionsPage() {
   }, [router]);
 
   return (
-    <main className="min-h-screen bg-slate-950 px-6 py-8 text-white lg:px-8">
+    <main className="min-h-screen bg-slate-950 px-4 pt-6 pb-tabbar text-white sm:px-6 lg:px-8">
       <div className="mx-auto max-w-5xl">
         <AppNav />
 
@@ -110,13 +152,17 @@ export default function TransactionsPage() {
 
         {!loading && !error && (
           <>
-            <div className="mb-8 grid gap-4 sm:grid-cols-3">
+            {/* Balances: a swipeable strip on phones, a grid on larger screens. */}
+            <div className="-mx-4 mb-8 flex snap-x gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-4 sm:overflow-visible sm:px-0">
               {accounts.map((account) => (
-                <div key={account.id} className="rounded-3xl border border-white/10 bg-white/5 p-4">
-                  <p className="text-xs uppercase tracking-wide text-slate-400">{account.name}</p>
-                  <p className="mt-2 text-xl font-semibold">
-                    {formatMoney(account.balance, account.currency)}
+                <div
+                  key={account.id}
+                  className="w-44 shrink-0 snap-start rounded-3xl border border-white/10 bg-white/5 p-4 sm:w-auto"
+                >
+                  <p className="truncate text-xs uppercase tracking-wide text-slate-400" title={account.name}>
+                    {account.name}
                   </p>
+                  <p className="mt-2 text-lg font-semibold sm:text-xl">{formatMoney(account.balance, account.currency)}</p>
                 </div>
               ))}
             </div>
@@ -127,87 +173,70 @@ export default function TransactionsPage() {
                   No transactions yet. Add your first one to get started.
                 </p>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[640px] text-left text-sm">
-                    <thead className="border-b border-white/10 text-xs uppercase tracking-wide text-slate-400">
-                      <tr>
-                        <th className="px-6 py-3 text-right font-medium">Amount</th>
-                        <th className="px-6 py-3 font-medium">Description</th>
-                        <th className="px-6 py-3 font-medium">Type</th>
-                        <th className="px-6 py-3 font-medium">Account</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/10">
-                      {transactions.map((tx) => {
-                        const primary = tx.description || tx.merchant || tx.category?.name || tx.type;
-                        const secondary = tx.description && tx.merchant ? tx.merchant : null;
-                        const saving = savingId === tx.id;
+                <>
+                  {/* Phones: one card per transaction. */}
+                  <ul className="divide-y divide-white/10 md:hidden">
+                    {transactions.map((tx) => (
+                      <li key={tx.id} className="px-4 py-3.5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-white">{primaryText(tx)}</p>
+                            <p className="truncate text-xs text-slate-400">
+                              {formatDate(tx.date)} · {tx.account.name}
+                              {tx.type === "TRANSFER" && tx.transferAccount ? ` → ${tx.transferAccount.name}` : ""}
+                            </p>
+                          </div>
+                          {amount(tx)}
+                        </div>
+                        <div className="mt-2 flex items-center gap-2">
+                          <span className="text-xs uppercase tracking-wide text-slate-500">{TYPE_LABELS[tx.type]}</span>
+                          {categoryControl(tx, "min-w-0 flex-1")}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
 
-                        return (
-                          <tr key={tx.id} className="align-top">
-                            <td
-                              className={`whitespace-nowrap px-6 py-4 text-right font-semibold tabular-nums ${
-                                tx.type === "INCOME"
-                                  ? "text-emerald-400"
-                                  : tx.type === "EXPENSE"
-                                    ? "text-rose-400"
-                                    : "text-slate-200"
-                              }`}
-                            >
-                              {tx.type === "EXPENSE" ? "-" : tx.type === "INCOME" ? "+" : ""}
-                              {formatMoney(tx.amount, tx.currency)}
-                            </td>
-                            <td className="px-6 py-4">
-                              <p className="font-medium text-white">{primary}</p>
-                              <p className="text-xs text-slate-400">
-                                {secondary ? `${secondary} · ` : ""}
-                                {formatDate(tx.date)}
-                              </p>
-                            </td>
-                            <td className="px-6 py-4">
-                              <p className="mb-1 text-xs uppercase tracking-wide text-slate-400">
-                                {TYPE_LABELS[tx.type]}
-                              </p>
-                              {tx.type === "TRANSFER" ? (
-                                <p className="text-slate-500">—</p>
-                              ) : (
-                                <select
-                                  value={tx.category?.id ?? ""}
-                                  disabled={saving}
-                                  onChange={(e) => changeCategory(tx, e.target.value || null)}
-                                  className={selectClass}
-                                  aria-label="Category"
-                                >
-                                  <option value="">Uncategorized</option>
-                                  {categories
-                                    .filter((category) => category.type === tx.type)
-                                    .map((category) => (
-                                      <option key={category.id} value={category.id}>
-                                        {category.icon ? `${category.icon} ` : ""}
-                                        {category.name}
-                                      </option>
-                                    ))}
-                                </select>
-                              )}
-                              {saving && <p className="mt-1 text-xs text-slate-400">Saving…</p>}
-                              {rowError?.id === tx.id && (
-                                <p className="mt-1 text-xs text-rose-400">{rowError.message}</p>
-                              )}
-                            </td>
-                            <td className="px-6 py-4 text-slate-300">
-                              {tx.account.name}
-                              {tx.type === "TRANSFER" && tx.transferAccount && (
-                                <span className="block text-xs text-slate-400">
-                                  → {tx.transferAccount.name}
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                  {/* Larger screens: the full table. */}
+                  <div className="hidden overflow-x-auto md:block">
+                    <table className="w-full text-left text-sm">
+                      <thead className="border-b border-white/10 text-xs uppercase tracking-wide text-slate-400">
+                        <tr>
+                          <th className="px-6 py-3 text-right font-medium">Amount</th>
+                          <th className="px-6 py-3 font-medium">Description</th>
+                          <th className="px-6 py-3 font-medium">Type</th>
+                          <th className="px-6 py-3 font-medium">Account</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/10">
+                        {transactions.map((tx) => {
+                          const secondary = tx.description && tx.merchant ? tx.merchant : null;
+                          return (
+                            <tr key={tx.id} className="align-top">
+                              <td className="px-6 py-4 text-right">{amount(tx)}</td>
+                              <td className="px-6 py-4">
+                                <p className="font-medium text-white">{primaryText(tx)}</p>
+                                <p className="text-xs text-slate-400">
+                                  {secondary ? `${secondary} · ` : ""}
+                                  {formatDate(tx.date)}
+                                </p>
+                              </td>
+                              <td className="px-6 py-4">
+                                <p className="mb-1 text-xs uppercase tracking-wide text-slate-400">{TYPE_LABELS[tx.type]}</p>
+                                {categoryControl(tx)}
+                              </td>
+                              <td className="px-6 py-4 text-slate-300">
+                                {tx.account.name}
+                                {tx.type === "TRANSFER" && tx.transferAccount && (
+                                  <span className="block text-xs text-slate-400">→ {tx.transferAccount.name}</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
             </div>
           </>

@@ -108,7 +108,7 @@ export default function LoginPage() {
             {mode === "login" && (
               <Link
                 href="/forgot-password"
-                className="mt-2 inline-block text-xs text-slate-400 hover:text-white"
+                className="mt-1 inline-block py-1.5 text-xs text-slate-400 hover:text-white"
               >
                 Forgot password?
               </Link>

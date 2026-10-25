@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { type Account, type Transaction } from "@/lib/api";
 import ExportMenu from "@/app/components/ExportMenu";
 import {
@@ -22,14 +22,15 @@ import {
   Legend,
   formatRM,
 } from "./charts";
+import TransactionsModal, { type Drilldown } from "./TransactionsModal";
 
 type Range = "6m" | "12m" | "ytd" | "all";
 
-const RANGES: { id: Range; label: string }[] = [
-  { id: "6m", label: "Last 6 months" },
-  { id: "12m", label: "Last 12 months" },
-  { id: "ytd", label: "This year" },
-  { id: "all", label: "All time" },
+const RANGES: { id: Range; label: string; short: string }[] = [
+  { id: "6m", label: "Last 6 months", short: "6M" },
+  { id: "12m", label: "Last 12 months", short: "12M" },
+  { id: "ytd", label: "This year", short: "YTD" },
+  { id: "all", label: "All time", short: "All" },
 ];
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -46,30 +47,39 @@ const SIZE_BINS = [
   { label: "1k+", max: Infinity },
 ];
 
-function topN<T extends { label: string; value: number }>(items: T[], n: number) {
+type Group = { label: string; value: number; count: number; detail: string; txs: Transaction[] };
+
+// Keeps the top n-1 groups and folds the rest into "Other (k)", which keeps
+// the folded transactions so it can still be drilled into.
+function topN(items: Group[], n: number): Group[] {
   const sorted = [...items].sort((a, b) => b.value - a.value);
   if (sorted.length <= n) return sorted;
   const rest = sorted.slice(n - 1);
+  const txs = rest.flatMap((i) => i.txs);
   return [
     ...sorted.slice(0, n - 1),
-    { label: `Other (${rest.length})`, value: rest.reduce((s, i) => s + i.value, 0) } as T,
+    {
+      label: `Other (${rest.length})`,
+      value: rest.reduce((s, i) => s + i.value, 0),
+      count: txs.length,
+      detail: `${txs.length} transactions`,
+      txs,
+    },
   ];
 }
 
-function groupSum(txs: Transaction[], keyOf: (tx: Transaction) => string) {
-  const map = new Map<string, { value: number; count: number }>();
+function groupSum(txs: Transaction[], keyOf: (tx: Transaction) => string): Group[] {
+  const map = new Map<string, Transaction[]>();
   for (const tx of txs) {
     const key = keyOf(tx);
-    const cur = map.get(key) ?? { value: 0, count: 0 };
-    cur.value += Number(tx.amount);
-    cur.count += 1;
-    map.set(key, cur);
+    map.set(key, [...(map.get(key) ?? []), tx]);
   }
-  return [...map.entries()].map(([label, v]) => ({
+  return [...map.entries()].map(([label, group]) => ({
     label,
-    value: v.value,
-    count: v.count,
-    detail: `${v.count} transaction${v.count === 1 ? "" : "s"}`,
+    value: group.reduce((s, tx) => s + Number(tx.amount), 0),
+    count: group.length,
+    detail: `${group.length} transaction${group.length === 1 ? "" : "s"}`,
+    txs: group,
   }));
 }
 
@@ -89,6 +99,7 @@ export default function DashboardView({
   const [range, setRange] = useState<Range>("12m");
   const [includeLocked, setIncludeLocked] = useState(false);
   const [spendView, setSpendView] = useState<"merchant" | "category" | "account">("merchant");
+  const [drill, setDrill] = useState<Drilldown | null>(null);
 
   const analysis = useMemo(() => {
     const included = new Set(accounts.filter((a) => includeLocked || !isLockedSavings(a)).map((a) => a.id));
@@ -128,6 +139,17 @@ export default function DashboardView({
     for (const tx of refunds) spending[slot(tx)] -= Number(tx.amount);
     const net = months.map((_, i) => income[i] - spending[i]);
 
+    // The transactions behind each chart mark, for the click-through pop-up.
+    const cashFlowTx = months.map(() => [] as Transaction[]);
+    for (const tx of [...incomes, ...expenses, ...refunds]) cashFlowTx[slot(tx)].push(tx);
+    const monthTx = months.map(() => [] as Transaction[]);
+    for (const tx of transactions) {
+      const i = monthIndex.get(monthKey(new Date(tx.date)));
+      if (i !== undefined && (included.has(tx.account.id) || (tx.transferAccount && included.has(tx.transferAccount.id)))) {
+        monthTx[i].push(tx);
+      }
+    }
+
     // Net worth at each month end, rebuilt backwards from today's balances by
     // undoing every transaction dated after that month.
     const balanceNow = accounts.filter((a) => included.has(a.id)).reduce((s, a) => s + Number(a.balance), 0);
@@ -165,26 +187,39 @@ export default function DashboardView({
 
     const weekday = WEEKDAYS.map(() => 0);
     const weekdayCount = WEEKDAYS.map(() => 0);
+    const weekdayTx = WEEKDAYS.map(() => [] as Transaction[]);
     for (const tx of expenses) {
       const d = (new Date(tx.date).getDay() + 6) % 7; // Monday = 0
       weekday[d] += Number(tx.amount);
       weekdayCount[d] += 1;
+      weekdayTx[d].push(tx);
     }
 
     const sizeCount = SIZE_BINS.map(() => 0);
     const sizeTotal = SIZE_BINS.map(() => 0);
+    const sizeTx = SIZE_BINS.map(() => [] as Transaction[]);
     for (const tx of expenses) {
       const a = Number(tx.amount);
       const bin = SIZE_BINS.findIndex((b) => a < b.max);
       sizeCount[bin] += 1;
       sizeTotal[bin] += a;
+      sizeTx[bin].push(tx);
     }
 
     const largest = [...expenses].sort((a, b) => Number(b.amount) - Number(a.amount)).slice(0, 8);
 
     const holdings = accounts
       .filter((a) => included.has(a.id) && Number(a.balance) > 0)
-      .map((a) => ({ label: a.name, value: Number(a.balance) }));
+      .map((a) => ({
+        label: a.name,
+        value: Number(a.balance),
+        // Everything that moved money in or out of this account this period.
+        txs: transactions.filter(
+          (tx) =>
+            monthIndex.has(monthKey(new Date(tx.date))) &&
+            (tx.account.id === a.id || tx.transferAccount?.id === a.id)
+        ),
+      }));
     const owed = accounts
       .filter((a) => included.has(a.id) && Number(a.balance) < 0)
       .reduce((s, a) => s + Math.abs(Number(a.balance)), 0);
@@ -244,8 +279,12 @@ export default function DashboardView({
       incomeBySource,
       weekday,
       weekdayCount,
+      weekdayTx,
       sizeCount,
       sizeTotal,
+      sizeTx,
+      cashFlowTx,
+      monthTx,
       largest,
       holdings,
       owed,
@@ -255,8 +294,13 @@ export default function DashboardView({
   }, [accounts, transactions, range, includeLocked, ownerFirstName]);
 
   const monthLabels = analysis.months.map(monthLabel);
+  const rangeLabel = RANGES.find((r) => r.id === range)!.label.toLowerCase();
+  const topIncome = topN(analysis.incomeBySource, 8);
+  const holdingsSorted = [...analysis.holdings].sort((a, b) => b.value - a.value);
+  const closeDrill = useCallback(() => setDrill(null), []);
   const spendItems =
     spendView === "merchant" ? analysis.byMerchant : spendView === "category" ? analysis.byCategory : analysis.byAccount;
+  const topSpend = topN(spendItems, 10);
 
   return (
     <>
@@ -275,11 +319,14 @@ export default function DashboardView({
             <button
               key={r.id}
               onClick={() => setRange(r.id)}
+              aria-label={r.label}
+              aria-pressed={range === r.id}
               className={`rounded-full px-4 py-1.5 transition ${
                 range === r.id ? "bg-white font-medium text-slate-950" : "text-slate-300 hover:text-white"
               }`}
             >
-              {r.label}
+              <span className="sm:hidden">{r.short}</span>
+              <span className="hidden sm:inline">{r.label}</span>
             </button>
           ))}
         </div>
@@ -292,6 +339,7 @@ export default function DashboardView({
           />
           Include KWSP &amp; Tabung Haji
         </label>
+        <span className="text-xs text-slate-400">Tip: click any bar or point to see its transactions</span>
       </div>
 
       {/* KPI row */}
@@ -341,7 +389,7 @@ export default function DashboardView({
         </section>
       )}
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+      <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
         <ChartCard
           title="Net worth over time"
           subtitle="Balance across accounts at each month end, minus card debt"
@@ -353,6 +401,13 @@ export default function DashboardView({
           <AreaLineChart
             name="Net worth"
             points={analysis.months.map((m, i) => ({ label: monthLabel(m), value: analysis.netWorth[i] }))}
+            onSelect={(i) =>
+              setDrill({
+                title: `Everything that moved your money in ${monthLabel(analysis.months[i])}`,
+                subtitle: `Net worth at month end: ${formatRM(analysis.netWorth[i])} · includes transfers between your accounts`,
+                transactions: analysis.monthTx[i],
+              })
+            }
           />
         </ChartCard>
 
@@ -378,6 +433,13 @@ export default function DashboardView({
               { name: "Income", color: COLORS.series1, values: analysis.income },
               { name: "Spending", color: COLORS.series2, values: analysis.spending },
             ]}
+            onSelect={(i) =>
+              setDrill({
+                title: `Income & spending in ${monthLabel(analysis.months[i])}`,
+                subtitle: `Income ${formatRM(analysis.income[i])} · spending ${formatRM(analysis.spending[i])} (after refunds)`,
+                transactions: analysis.cashFlowTx[i],
+              })
+            }
           />
         </ChartCard>
 
@@ -402,6 +464,13 @@ export default function DashboardView({
             series={[{ name: "Net", color: COLORS.positive, values: analysis.net }]}
             colorForValue={(v) => (v >= 0 ? COLORS.positive : COLORS.negative)}
             labelExtremes
+            onSelect={(i) =>
+              setDrill({
+                title: `Cash flow in ${monthLabel(analysis.months[i])}`,
+                subtitle: `${analysis.net[i] >= 0 ? "Saved" : "Overspent by"} ${formatRM(Math.abs(analysis.net[i]))}`,
+                transactions: analysis.cashFlowTx[i],
+              })
+            }
           />
         </ChartCard>
 
@@ -425,7 +494,16 @@ export default function DashboardView({
             rows: [...spendItems].sort((a, b) => b.value - a.value).map((s) => [s.label, formatRM(s.value), s.count]),
           }}
         >
-          <BarList items={topN(spendItems, 10)} />
+          <BarList
+            items={topSpend}
+            onSelect={(i) =>
+              setDrill({
+                title: `Spending: ${topSpend[i].label}`,
+                subtitle: `${formatRM(topSpend[i].value)} across ${topSpend[i].count} transactions · ${rangeLabel}`,
+                transactions: topSpend[i].txs,
+              })
+            }
+          />
         </ChartCard>
 
         <ChartCard
@@ -441,6 +519,13 @@ export default function DashboardView({
             series={[{ name: "Spent", color: COLORS.series1, values: analysis.weekday }]}
             height={220}
             labelExtremes
+            onSelect={(i) =>
+              setDrill({
+                title: `Spending on ${WEEKDAY_NAMES[i]}s`,
+                subtitle: `${formatRM(analysis.weekday[i])} across ${analysis.weekdayCount[i]} purchases · ${rangeLabel}`,
+                transactions: analysis.weekdayTx[i],
+              })
+            }
           />
         </ChartCard>
 
@@ -459,6 +544,13 @@ export default function DashboardView({
             format={(v) => `${v} purchase${v === 1 ? "" : "s"}`}
             axisFormat={(v) => v.toLocaleString()}
             labelExtremes
+            onSelect={(i) =>
+              setDrill({
+                title: `Purchases of RM ${SIZE_BINS[i].label}`,
+                subtitle: `${analysis.sizeCount[i]} purchases totalling ${formatRM(analysis.sizeTotal[i])} · ${rangeLabel}`,
+                transactions: analysis.sizeTx[i],
+              })
+            }
           />
         </ChartCard>
 
@@ -470,7 +562,16 @@ export default function DashboardView({
             rows: [...analysis.incomeBySource].sort((a, b) => b.value - a.value).map((s) => [s.label, formatRM(s.value), s.count]),
           }}
         >
-          <BarList items={topN(analysis.incomeBySource, 8)} />
+          <BarList
+            items={topIncome}
+            onSelect={(i) =>
+              setDrill({
+                title: `Income: ${topIncome[i].label}`,
+                subtitle: `${formatRM(topIncome[i].value)} across ${topIncome[i].count} transactions · ${rangeLabel}`,
+                transactions: topIncome[i].txs,
+              })
+            }
+          />
         </ChartCard>
 
         <ChartCard
@@ -481,39 +582,67 @@ export default function DashboardView({
             rows: [...analysis.holdings].sort((a, b) => b.value - a.value).map((h) => [h.label, formatRM(h.value)]),
           }}
         >
-          <BarList wideLabels items={[...analysis.holdings].sort((a, b) => b.value - a.value)} />
+          <BarList
+            wideLabels
+            items={holdingsSorted}
+            onSelect={(i) =>
+              setDrill({
+                title: holdingsSorted[i].label,
+                subtitle: `Balance ${formatRM(holdingsSorted[i].value)} · money in and out of this account · ${rangeLabel}`,
+                transactions: holdingsSorted[i].txs,
+              })
+            }
+          />
         </ChartCard>
       </div>
 
-      <section className="mt-6 rounded-[2rem] border border-white/10 bg-white/5 p-6">
+      <section className="mt-6 rounded-[2rem] border border-white/10 bg-white/5 p-4 sm:p-6">
         <h2 className="mb-4 font-semibold">Largest expenses this period</h2>
         {analysis.largest.length === 0 ? (
           <p className="text-sm text-slate-400">No expenses in this period.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px] text-left text-sm">
+            {/* Fixed layout on phones so long descriptions truncate instead of widening the table. */}
+            <table className="w-full table-fixed text-left text-sm md:table-auto">
               <thead className="text-xs uppercase tracking-wide text-slate-400">
                 <tr>
-                  <th className="py-2 font-medium">Date</th>
-                  <th className="py-2 font-medium">Merchant / description</th>
-                  <th className="py-2 font-medium">Account</th>
-                  <th className="py-2 text-right font-medium">Amount</th>
+                  <th className="hidden py-2 pr-3 font-medium md:table-cell">Date</th>
+                  <th className="py-2 pr-3 font-medium">Merchant / description</th>
+                  <th className="hidden py-2 pr-3 font-medium md:table-cell">Account</th>
+                  <th className="w-28 py-2 text-right font-medium md:w-auto">Amount</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
                 {analysis.largest.map((tx) => (
-                  <tr key={tx.id}>
-                    <td className="py-2 text-slate-400">
+                  <tr
+                    key={tx.id}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={`Details for ${displayPayee(tx)}, ${formatRM(Number(tx.amount))}`}
+                    onClick={() => setDrill({ title: displayPayee(tx), transactions: [tx] })}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setDrill({ title: displayPayee(tx), transactions: [tx] });
+                      }
+                    }}
+                    className="cursor-pointer outline-none hover:bg-white/5 focus-visible:bg-white/5"
+                  >
+                    <td className="hidden py-2.5 pr-3 text-slate-400 md:table-cell">
                       {new Date(tx.date).toLocaleDateString("en-MY", { day: "numeric", month: "short", year: "numeric" })}
                     </td>
-                    <td className="py-2 text-slate-200">
-                      {displayPayee(tx)}
+                    <td className="py-2.5 pr-3 text-slate-200">
+                      <span className="line-clamp-2 break-words">{displayPayee(tx)}</span>
                       {tx.description && displayPayee(tx) !== tx.description && (
-                        <span className="block text-xs text-slate-400">{tx.description}</span>
+                        <span className="block truncate text-xs text-slate-400">{tx.description}</span>
                       )}
+                      {/* Phones: date and account under the payee. */}
+                      <span className="block truncate text-xs text-slate-500 md:hidden">
+                        {new Date(tx.date).toLocaleDateString("en-MY", { day: "numeric", month: "short", year: "numeric" })} · {tx.account.name}
+                      </span>
                     </td>
-                    <td className="py-2 text-slate-300">{tx.account.name}</td>
-                    <td className="py-2 text-right font-semibold tabular-nums">{formatRM(Number(tx.amount))}</td>
+                    <td className="hidden py-2.5 pr-3 text-slate-300 md:table-cell">{tx.account.name}</td>
+                    <td className="whitespace-nowrap py-2.5 text-right align-top font-semibold tabular-nums">{formatRM(Number(tx.amount))}</td>
                   </tr>
                 ))}
               </tbody>
@@ -521,6 +650,8 @@ export default function DashboardView({
           </div>
         )}
       </section>
+
+      {drill && <TransactionsModal drill={drill} onClose={closeDrill} />}
     </>
   );
 }

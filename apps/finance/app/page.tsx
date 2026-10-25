@@ -221,7 +221,7 @@ export default function FinanceTrackerMainPage() {
           {features.map((feature) => (
             <div
               key={feature.title}
-              className="rounded-[2rem] border border-white/10 bg-white/5 p-6 backdrop-blur-md transition hover:-translate-y-1 hover:bg-white/7"
+              className="rounded-[2rem] border border-white/10 bg-white/5 p-4 sm:p-6 backdrop-blur-md transition hover:-translate-y-1 hover:bg-white/7"
             >
               <div className="mb-5 h-12 w-12 rounded-2xl bg-gradient-to-br from-cyan-400/20 to-violet-500/20" />
               <h3 className="text-xl font-semibold text-white">{feature.title}</h3>

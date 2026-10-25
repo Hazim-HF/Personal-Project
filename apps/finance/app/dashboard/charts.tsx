@@ -16,6 +16,7 @@ export const COLORS = {
 };
 
 const BAR_MAX = 24;
+const MIN_BAND = 28;
 const RADIUS = 4;
 
 export function formatRM(value: number) {
@@ -51,6 +52,9 @@ function useWidth<T extends HTMLElement>() {
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    // Measure now so charts draw on first render, not only after the
+    // observer's first callback (which waits for a paint).
+    setWidth(el.getBoundingClientRect().width);
     const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
     observer.observe(el);
     return () => observer.disconnect();
@@ -71,7 +75,7 @@ function barPath(x: number, w: number, yBase: number, yValue: number) {
 
 type TooltipRow = { label: string; value: string; color?: string };
 
-function Tooltip({ x, y, title, rows, width }: { x: number; y: number; title: string; rows: TooltipRow[]; width: number }) {
+function Tooltip({ x, y, title, rows, width, hint }: { x: number; y: number; title: string; rows: TooltipRow[]; width: number; hint?: boolean }) {
   // Keep the tooltip inside the chart horizontally.
   const left = Math.min(Math.max(x, 90), Math.max(width - 90, 90));
   return (
@@ -90,6 +94,7 @@ function Tooltip({ x, y, title, rows, width }: { x: number; y: number; title: st
           <span className="font-semibold tabular-nums text-white">{row.value}</span>
         </div>
       ))}
+      {hint && <p className="mt-1.5 border-t border-white/10 pt-1.5 text-[11px] text-cyan-300">Click for transactions</p>}
     </div>
   );
 }
@@ -132,7 +137,7 @@ export function ChartCard({
   const [view, setView] = useState<"chart" | "table">("chart");
 
   return (
-    <section className={`rounded-[2rem] border border-white/10 bg-white/5 p-6 ${className}`}>
+    <section className={`min-w-0 rounded-[2rem] border border-white/10 bg-white/5 p-4 sm:p-6 ${className}`}>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-semibold text-white">{title}</h2>
@@ -203,6 +208,7 @@ export function ColumnChart({
   format = formatRM,
   axisFormat = formatCompactRM,
   labelExtremes = false,
+  onSelect,
 }: {
   categories: string[];
   series: ColumnSeries[];
@@ -213,12 +219,19 @@ export function ColumnChart({
   format?: (value: number) => string;
   axisFormat?: (value: number) => string;
   labelExtremes?: boolean;
+  // Called with the category index when a column group is clicked.
+  onSelect?: (index: number) => void;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
 
   const margin = { top: 16, right: 8, bottom: 28, left: 56 };
-  const plotW = Math.max(width - margin.left - margin.right, 0);
+  // Keep every column at least MIN_BAND wide so it stays tappable on phones;
+  // when the card is narrower than that, the chart scrolls sideways inside it.
+  const minWidth = margin.left + margin.right + categories.length * MIN_BAND;
+  const chartW = Math.max(width, minWidth);
+  const scrolls = width > 0 && chartW > width;
+  const plotW = Math.max(chartW - margin.left - margin.right, 0);
   const plotH = height - margin.top - margin.bottom;
   const all = series.flatMap((s) => s.values);
   const { ticks, lo, hi } = niceTicks(Math.min(...all, 0), Math.max(...all, 0));
@@ -240,9 +253,10 @@ export function ColumnChart({
   }
 
   return (
-    <div ref={ref} className="relative w-full" style={{ height }}>
+    <div ref={ref} className={`w-full ${scrolls ? "overflow-x-auto pb-2" : ""}`}>
+     <div className="relative" style={{ width: scrolls ? chartW : "100%", height }}>
       {width > 0 && (
-        <svg width={width} height={height} className="block overflow-visible" role="img">
+        <svg width={chartW} height={height} className="block overflow-visible" role="img">
           {ticks.map((t) => (
             <g key={t}>
               <line
@@ -304,7 +318,15 @@ export function ColumnChart({
                   onPointerLeave={() => setHover(null)}
                   onFocus={() => setHover(i)}
                   onBlur={() => setHover(null)}
-                  className="outline-none"
+                  onClick={() => onSelect?.(i)}
+                  onKeyDown={(e) => {
+                    if (onSelect && (e.key === "Enter" || e.key === " ")) {
+                      e.preventDefault();
+                      onSelect(i);
+                    }
+                  }}
+                  role={onSelect ? "button" : undefined}
+                  className={`outline-none ${onSelect ? "cursor-pointer" : ""}`}
                 />
               </g>
             );
@@ -315,8 +337,9 @@ export function ColumnChart({
         <Tooltip
           x={margin.left + hover * band + band / 2}
           y={y(Math.max(...series.map((s) => s.values[hover] ?? 0), 0))}
-          width={width}
+          width={chartW}
           title={categories[hover]}
+          hint={!!onSelect}
           rows={series.map((s) => ({
             label: s.name,
             value: format(s.values[hover] ?? 0),
@@ -324,6 +347,7 @@ export function ColumnChart({
           }))}
         />
       )}
+     </div>
     </div>
   );
 }
@@ -336,11 +360,14 @@ export function AreaLineChart({
   color = COLORS.series1,
   height = 240,
   name,
+  onSelect,
 }: {
   points: { label: string; value: number }[];
   color?: string;
   height?: number;
   name: string;
+  // Called with the point index when the plot is clicked.
+  onSelect?: (index: number) => void;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
@@ -402,15 +429,24 @@ export function AreaLineChart({
             height={plotH}
             fill="transparent"
             tabIndex={0}
-            className="outline-none"
             onPointerMove={onMove}
             onPointerLeave={() => setHover(null)}
             onFocus={() => setHover(last)}
             onBlur={() => setHover(null)}
+            onClick={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              onSelect?.(Math.round(((e.clientX - rect.left) / rect.width) * (points.length - 1)));
+            }}
             onKeyDown={(e) => {
               if (e.key === "ArrowLeft") setHover((h) => Math.max((h ?? last) - 1, 0));
               if (e.key === "ArrowRight") setHover((h) => Math.min((h ?? last) + 1, last));
+              if (onSelect && (e.key === "Enter" || e.key === " ")) {
+                e.preventDefault();
+                onSelect(hover ?? last);
+              }
             }}
+            role={onSelect ? "button" : undefined}
+            className={`outline-none ${onSelect ? "cursor-pointer" : ""}`}
           />
         </svg>
       )}
@@ -420,6 +456,7 @@ export function AreaLineChart({
           y={y(values[hover])}
           width={width}
           title={points[hover].label}
+          hint={!!onSelect}
           rows={[{ label: name, value: formatRM(values[hover]), color }]}
         />
       )}
@@ -435,11 +472,14 @@ export function BarList({
   color = COLORS.series1,
   format = formatRM,
   wideLabels = false,
+  onSelect,
 }: {
   items: { label: string; value: number; detail?: string }[];
   color?: string;
   format?: (value: number) => string;
   wideLabels?: boolean;
+  // Called with the row index when a row is clicked.
+  onSelect?: (index: number) => void;
 }) {
   const max = Math.max(...items.map((i) => i.value), 0);
   const total = items.reduce((s, i) => s + i.value, 0);
@@ -448,14 +488,22 @@ export function BarList({
 
   return (
     <ul className="space-y-2.5">
-      {items.map((item) => {
+      {items.map((item, index) => {
         const pct = max > 0 ? (item.value / max) * 100 : 0;
         const share = total > 0 ? (item.value / total) * 100 : 0;
         return (
           <li
             key={item.label}
             tabIndex={0}
-            className={`group relative grid items-center gap-3 rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 ${
+            role={onSelect ? "button" : undefined}
+            onClick={() => onSelect?.(index)}
+            onKeyDown={(e) => {
+              if (onSelect && (e.key === "Enter" || e.key === " ")) {
+                e.preventDefault();
+                onSelect(index);
+              }
+            }}
+            className={`group relative grid min-h-7 items-center gap-3 rounded-lg py-0.5 outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 ${onSelect ? "cursor-pointer hover:bg-white/5" : ""} ${
               wideLabels
                 ? "grid-cols-[minmax(0,10rem)_1fr] sm:grid-cols-[minmax(0,15rem)_1fr]"
                 : "grid-cols-[minmax(0,9rem)_1fr] sm:grid-cols-[minmax(0,11rem)_1fr]"
@@ -474,6 +522,7 @@ export function BarList({
             <span className="pointer-events-none absolute -top-9 left-1/2 z-10 hidden -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/10 bg-slate-900/95 px-2.5 py-1 text-xs text-slate-300 shadow-xl group-hover:block group-focus:block">
               <span className="font-semibold text-white">{share.toFixed(1)}%</span> of total
               {item.detail ? ` · ${item.detail}` : ""}
+              {onSelect && <span className="text-cyan-300"> · click for details</span>}
             </span>
           </li>
         );

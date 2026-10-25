@@ -19,8 +19,10 @@ export default function AppNav() {
   }
 
   return (
-    <header className="flex flex-wrap items-center justify-between gap-4 rounded-full border border-white/10 bg-white/5 px-5 py-3 backdrop-blur-md">
-      <div className="flex items-center gap-3">
+    // Phones: brand + sign out on one row, the two links as a full-width row
+    // beneath. From md up it is a single pill.
+    <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-3xl border border-white/10 bg-white/5 px-5 py-3 backdrop-blur-md md:flex-nowrap md:rounded-full">
+      <div className="order-1 flex min-w-0 items-center gap-3">
         <a
           href="https://portfolio.hazimfitri.com"
           className="text-lg font-semibold tracking-wide text-white transition hover:text-cyan-300"
@@ -28,20 +30,21 @@ export default function AppNav() {
           Hazim<span className="text-fuchsia-400">.</span>
         </a>
         <div className="h-6 w-px bg-white/15" />
-        <div>
+        <div className="min-w-0">
           <p className="text-sm font-semibold tracking-wide text-white">AutoTrack</p>
-          <p className="text-xs text-slate-400">Vehicle maintenance, simplified</p>
+          <p className="hidden text-xs text-slate-400 sm:block">Vehicle maintenance, simplified</p>
         </div>
       </div>
 
-      <nav className="flex items-center gap-1 text-sm text-slate-300">
+      <nav className="order-3 flex w-full items-center gap-1 text-sm text-slate-300 md:order-2 md:w-auto" aria-label="Main">
         {NAV_LINKS.map((link) => {
           const active = pathname === link.href || pathname.startsWith(`${link.href}/`);
           return (
             <Link
               key={link.href}
               href={link.href}
-              className={`rounded-full px-4 py-2 font-medium transition ${
+              aria-current={active ? "page" : undefined}
+              className={`flex-1 rounded-full px-4 py-2 text-center font-medium transition md:flex-none ${
                 active ? "bg-white text-slate-950" : "text-slate-300 hover:text-white"
               }`}
             >
@@ -53,7 +56,7 @@ export default function AppNav() {
 
       <button
         onClick={handleLogout}
-        className="rounded-full border border-white/10 px-4 py-2 text-sm text-slate-200 transition hover:bg-white/10"
+        className="order-2 shrink-0 whitespace-nowrap rounded-full border border-white/10 px-4 py-2 text-sm text-slate-200 transition hover:bg-white/10 md:order-3"
       >
         Sign Out
       </button>

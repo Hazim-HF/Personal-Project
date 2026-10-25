@@ -93,7 +93,7 @@ export default function AccountsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-950 px-6 py-8 text-white lg:px-8">
+    <main className="min-h-screen bg-slate-950 px-4 pt-6 pb-tabbar text-white sm:px-6 lg:px-8">
       <div className="mx-auto max-w-5xl">
         <AppNav />
 
@@ -110,7 +110,7 @@ export default function AccountsPage() {
         {showForm && (
           <form
             onSubmit={handleSubmit}
-            className="mb-8 grid gap-4 rounded-[2rem] border border-white/10 bg-white/5 p-6 sm:grid-cols-2"
+            className="mb-8 grid gap-4 rounded-[2rem] border border-white/10 bg-white/5 p-4 sm:p-6 sm:grid-cols-2"
           >
             <div>
               <label className="mb-1 block text-sm text-slate-300">Name</label>
@@ -191,7 +191,7 @@ export default function AccountsPage() {
             ) : (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {accounts.map((account) => (
-                  <div key={account.id} className="rounded-[2rem] border border-white/10 bg-white/5 p-6">
+                  <div key={account.id} className="rounded-[2rem] border border-white/10 bg-white/5 p-4 sm:p-6">
                     <p className="text-xs uppercase tracking-wide text-slate-400">{formatType(account.type)}</p>
                     <p className="mt-1 font-medium text-white">{account.name}</p>
                     {account.institution && <p className="text-sm text-slate-400">{account.institution}</p>}

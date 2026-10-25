@@ -1,0 +1,234 @@
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, {
+    ...options,
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+  const body = await res.json().catch(() => ({}));
+
+  if (!res.ok) {
+    throw new ApiError(body.message || "Something went wrong", res.status);
+  }
+
+  return body as T;
+}
+
+export const API_BASE = API_URL;
+
+// ---------------------------------------------------------------------------
+// Auth (shared with the other apps behind the same API)
+
+export type User = { id: string; name: string; email: string; role: "USER" | "ADMIN" };
+
+export const getMe = () => apiFetch<{ user: User }>("/api/me");
+
+export const login = (email: string, password: string) =>
+  apiFetch<{ user: User }>("/api/login", { method: "POST", body: JSON.stringify({ email, password }) });
+
+export const register = (name: string, email: string, password: string) =>
+  apiFetch<{ user: User }>("/api/register", { method: "POST", body: JSON.stringify({ name, email, password }) });
+
+export const logout = () => apiFetch<{ message: string }>("/api/logout", { method: "POST" });
+
+// ---------------------------------------------------------------------------
+// Wedding planner
+
+export type Side = "BRIDE" | "GROOM" | "BOTH";
+export type RsvpStatus = "PENDING" | "ATTENDING" | "DECLINED";
+export type Stage = "MERISIK" | "TUNANG" | "PERSIAPAN" | "NIKAH" | "RESEPSI" | "BERTANDANG" | "SELEPAS";
+export type Category = "ADAT" | "DOKUMEN" | "TEMPAT" | "MAKANAN" | "PAKAIAN" | "FOTO" | "JEMPUTAN" | "PENGANGKUTAN" | "LAIN";
+export type Theme = "lavender" | "emerald" | "ivory";
+
+export type Task = {
+  id: string;
+  templateKey: string | null;
+  titles: { ms: string; en: string } | null;
+  title: string;
+  stage: Stage;
+  category: Category;
+  dueOffsetDays: number | null;
+  dueDate: string | null;
+  assignee: Side | null;
+  done: boolean;
+  doneAt: string | null;
+  cost: number | null;
+  paid: number;
+  notes: string | null;
+  sortOrder: number;
+};
+
+export type Guest = {
+  id: string;
+  name: string;
+  phone: string | null;
+  side: Side;
+  group: string | null;
+  pax: number;
+  rsvpStatus: RsvpStatus;
+  rsvpPax: number | null;
+  rsvpNote: string | null;
+  rsvpAt: string | null;
+  source: "MANUAL" | "EKAD";
+  inviteToken: string;
+  createdAt: string;
+};
+
+export type EkadEvent = {
+  id: string;
+  name: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  venue: string;
+  address: string;
+  mapsUrl: string;
+  wazeUrl: string;
+};
+
+export type EkadContent = {
+  title: string;
+  opening: string;
+  hosts: string;
+  invitationText: string;
+  closing: string;
+  dressCode: string;
+  musicUrl: string;
+  events: EkadEvent[];
+  contacts: { name: string; phone: string; role: string }[];
+  salamKaut: { enabled: boolean; bankName: string; accountName: string; accountNumber: string; qrImageUrl: string };
+  rsvp: { enabled: boolean; deadline: string; maxPax: number };
+  wishesEnabled: boolean;
+  giftsEnabled: boolean;
+};
+
+export type Card = {
+  id: string;
+  slug: string;
+  status: "DRAFT" | "PUBLISHED";
+  theme: Theme;
+  content: EkadContent;
+  publishedAt: string | null;
+  updatedAt: string;
+};
+
+export type Wish = { id: string; guestName: string; message: string; hidden?: boolean; createdAt: string };
+export type Gift = { id: string; name: string; link: string | null; note: string | null; claimedBy?: string | null; claimed?: boolean };
+
+export type Wedding = {
+  id: string;
+  brideName: string;
+  groomName: string;
+  weddingDate: string | null;
+  budget: number;
+  tasks: Task[];
+  guests: Guest[];
+  card: Card | null;
+  wishes: Wish[];
+  gifts: Gift[];
+};
+
+export const getWedding = () => apiFetch<{ wedding: Wedding | null }>("/api/wedding");
+
+export const createWedding = (input: {
+  brideName: string;
+  groomName: string;
+  weddingDate?: string;
+  budget?: number;
+  includeTemplates: boolean;
+}) => apiFetch<{ wedding: Wedding }>("/api/wedding", { method: "POST", body: JSON.stringify(input) });
+
+export const updateWedding = (
+  input: Partial<{ brideName: string; groomName: string; weddingDate: string | null; budget: number }>
+) => apiFetch<{ wedding: Wedding }>("/api/wedding", { method: "PUT", body: JSON.stringify(input) });
+
+export const deleteWedding = () => apiFetch<{ message: string }>("/api/wedding", { method: "DELETE" });
+
+export const restoreTemplates = () =>
+  apiFetch<{ added: number; wedding: Wedding }>("/api/wedding/templates", { method: "POST" });
+
+export type TaskInput = Partial<
+  Pick<Task, "title" | "stage" | "category" | "dueDate" | "assignee" | "cost" | "paid" | "notes" | "done">
+>;
+
+export const createTask = (input: TaskInput) =>
+  apiFetch<{ task: Task }>("/api/wedding/tasks", { method: "POST", body: JSON.stringify(input) });
+export const updateTask = (id: string, input: TaskInput) =>
+  apiFetch<{ task: Task }>(`/api/wedding/tasks/${id}`, { method: "PATCH", body: JSON.stringify(input) });
+export const deleteTask = (id: string) => apiFetch<{ message: string }>(`/api/wedding/tasks/${id}`, { method: "DELETE" });
+
+export type GuestInput = Partial<
+  Pick<Guest, "name" | "phone" | "side" | "group" | "pax" | "rsvpStatus" | "rsvpPax" | "rsvpNote">
+>;
+
+export const createGuest = (input: GuestInput) =>
+  apiFetch<{ guest: Guest }>("/api/wedding/guests", { method: "POST", body: JSON.stringify(input) });
+export const importGuests = (guests: GuestInput[], side: Side) =>
+  apiFetch<{ imported: number; skipped: number }>("/api/wedding/guests/import", {
+    method: "POST",
+    body: JSON.stringify({ guests, side }),
+  });
+export const updateGuest = (id: string, input: GuestInput) =>
+  apiFetch<{ guest: Guest }>(`/api/wedding/guests/${id}`, { method: "PATCH", body: JSON.stringify(input) });
+export const deleteGuest = (id: string) => apiFetch<{ message: string }>(`/api/wedding/guests/${id}`, { method: "DELETE" });
+
+export const updateCard = (input: Partial<{ slug: string; theme: Theme; status: Card["status"]; content: EkadContent }>) =>
+  apiFetch<{ card: Card }>("/api/wedding/card", { method: "PUT", body: JSON.stringify(input) });
+
+export const setWishHidden = (id: string, hidden: boolean) =>
+  apiFetch<{ message: string }>(`/api/wedding/wishes/${id}`, { method: "PATCH", body: JSON.stringify({ hidden }) });
+export const deleteWish = (id: string) => apiFetch<{ message: string }>(`/api/wedding/wishes/${id}`, { method: "DELETE" });
+
+export const createGift = (input: { name: string; link?: string; note?: string }) =>
+  apiFetch<{ gift: Gift }>("/api/wedding/gifts", { method: "POST", body: JSON.stringify(input) });
+export const unclaimGift = (id: string) =>
+  apiFetch<{ message: string }>(`/api/wedding/gifts/${id}`, { method: "PATCH", body: JSON.stringify({ claimedBy: null }) });
+export const deleteGift = (id: string) => apiFetch<{ message: string }>(`/api/wedding/gifts/${id}`, { method: "DELETE" });
+
+// ---------------------------------------------------------------------------
+// Public e-kad (no login)
+
+export type PublicCard = {
+  card: { slug: string; theme: Theme; content: EkadContent };
+  couple: { brideName: string; groomName: string; weddingDate: string | null };
+  wishes: Wish[];
+  gifts: Gift[];
+  guest: { name: string; pax: number; rsvpStatus: RsvpStatus; rsvpPax: number | null } | null;
+  rsvpOpen: boolean;
+};
+
+export const submitRsvp = (
+  slug: string,
+  input: {
+    name?: string;
+    phone?: string;
+    status: "ATTENDING" | "DECLINED";
+    pax?: number;
+    note?: string;
+    token?: string;
+    website?: string;
+  }
+) => apiFetch<{ ok: true; name: string }>(`/api/public/kad/${slug}/rsvp`, { method: "POST", body: JSON.stringify(input) });
+
+export const submitWish = (slug: string, input: { name: string; message: string; website?: string }) =>
+  apiFetch<{ wish: Wish }>(`/api/public/kad/${slug}/wishes`, { method: "POST", body: JSON.stringify(input) });
+
+export const claimGift = (slug: string, giftId: string, name: string) =>
+  apiFetch<{ ok: true }>(`/api/public/kad/${slug}/gifts/${giftId}/claim`, {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });

@@ -72,7 +72,7 @@ export default function ForgotPasswordPage() {
           </form>
         )}
 
-        <Link href="/login" className="mt-6 block text-center text-sm text-slate-400 hover:text-white">
+        <Link href="/login" className="mt-4 block py-2 text-center text-sm text-slate-400 hover:text-white">
           Back to sign in
         </Link>
       </div>

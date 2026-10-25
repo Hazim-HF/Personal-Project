@@ -81,7 +81,7 @@ export default function HomePage() {
               <div className="h-6 w-px bg-white/15" />
               <div>
                 <p className="text-sm font-semibold tracking-wide text-white">Portfolio</p>
-                <p className="text-xs text-slate-400">Data • Tech • Business</p>
+                <p className="hidden text-xs text-slate-400 sm:block">Data • Tech • Business</p>
               </div>
             </div>
 
@@ -94,11 +94,24 @@ export default function HomePage() {
 
             <a
               href="#contact"
-              className="rounded-full bg-white px-5 py-2 text-sm font-semibold text-slate-950 transition hover:scale-[1.02]"
+              className="shrink-0 whitespace-nowrap rounded-full bg-white px-4 py-2 text-sm font-semibold text-slate-950 transition hover:scale-[1.02] sm:px-5"
             >
               Let&apos;s Talk
             </a>
           </header>
+
+          {/* Phones: the header links are hidden, so offer the sections as chips. */}
+          <nav className="mt-3 flex justify-center gap-2 md:hidden" aria-label="Sections">
+            {["About", "Work", "Apps", "Skills"].map((label) => (
+              <a
+                key={label}
+                href={`#${label.toLowerCase()}`}
+                className="rounded-full border border-white/10 bg-white/5 px-3.5 py-2 text-xs font-medium text-slate-300 transition hover:text-white"
+              >
+                {label}
+              </a>
+            ))}
+          </nav>
 
           <div className="grid items-center gap-14 py-16 lg:grid-cols-2 lg:py-24">
             <div>

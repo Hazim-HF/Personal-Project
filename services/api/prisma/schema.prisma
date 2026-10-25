@@ -4,6 +4,8 @@
 //   1. Core / Auth      - shared by every app behind this gateway
 //   2. Finance Tracker  - domain models for finance.hazimfitri.com
 //   3. Vehicle Tracker  - domain models for vehicle.hazimfitri.com
+//   4. Wedding Planner  - planner + public e-kad for the invitation app
+// (Paper trading lives at the end of the Finance Tracker section.)
 
 generator client {
   provider = "prisma-client-js"
@@ -36,13 +38,16 @@ model User {
 
   refreshTokens         RefreshToken[]
   passwordResetTokens   PasswordResetToken[]
-  accounts             Account[]
+  accounts              Account[]
   categories            Category[]
   transactions          Transaction[]
   recurringTransactions RecurringTransaction[]
   budgets               Budget[]
   savingsGoals          SavingsGoal[]
   investments           Investment[]
+  paperAccounts         PaperAccount[]
+  paperTrades           PaperTrade[]
+  wedding               Wedding?
   vehicles              Vehicle[]
   serviceRecords        ServiceRecord[]
 
@@ -341,6 +346,50 @@ model InvestmentValuation {
   @@map("investment_valuations")
 }
 
+// Paper trading: practice buying/selling stocks with virtual cash. One
+// account per currency (MYR for Bursa, USD for US stocks); cash and positions
+// are derived by replaying the trades, so trades are the source of truth.
+model PaperAccount {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @db.Uuid
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currency     String
+  startingCash Decimal  @db.Decimal(14, 2)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  trades PaperTrade[]
+
+  @@unique([userId, currency])
+  @@map("paper_accounts")
+}
+
+enum PaperTradeSide {
+  BUY
+  SELL
+}
+
+model PaperTrade {
+  id             String         @id @default(uuid()) @db.Uuid
+  userId         String         @db.Uuid
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  paperAccountId String         @db.Uuid
+  paperAccount   PaperAccount   @relation(fields: [paperAccountId], references: [id], onDelete: Cascade)
+  symbol         String
+  name           String?
+  side           PaperTradeSide
+  quantity       Decimal        @db.Decimal(18, 6)
+  price          Decimal        @db.Decimal(14, 4)
+  fee            Decimal        @default(0) @db.Decimal(12, 2)
+  note           String?
+  tradedAt       DateTime       @default(now())
+  createdAt      DateTime       @default(now())
+
+  @@index([paperAccountId, tradedAt])
+  @@index([userId])
+  @@map("paper_trades")
+}
+
 // ============================================================
 // 3. Vehicle Tracker domain
 // ============================================================
@@ -412,4 +461,144 @@ model ServiceRecord {
   @@index([userId, date])
   @@index([vehicleId, date])
   @@map("service_records")
+}
+
+// ============================================================
+// 4. Wedding Planner domain (+ public e-kad)
+// ============================================================
+
+enum WeddingSide {
+  BRIDE
+  GROOM
+  BOTH
+}
+
+enum RsvpStatus {
+  PENDING
+  ATTENDING
+  DECLINED
+}
+
+enum CardStatus {
+  DRAFT
+  PUBLISHED
+}
+
+// One wedding per user for now. weddingDate is the main event; template
+// tasks are due relative to it (dueOffsetDays) unless given their own date.
+model Wedding {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @unique @db.Uuid
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  brideName   String
+  groomName   String
+  weddingDate DateTime?
+  budget      Decimal   @default(0) @db.Decimal(14, 2)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  tasks  WeddingTask[]
+  guests WeddingGuest[]
+  card   WeddingCard?
+  wishes WeddingWish[]
+  gifts  WeddingGift[]
+
+  @@map("weddings")
+}
+
+model WeddingTask {
+  id            String       @id @default(uuid()) @db.Uuid
+  weddingId     String       @db.Uuid
+  wedding       Wedding      @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  // Set for tasks seeded from the built-in templates (translated in the UI);
+  // cleared once the title is edited.
+  templateKey   String?
+  title         String
+  stage         String
+  category      String
+  dueOffsetDays Int?
+  dueDate       DateTime?
+  assignee      WeddingSide?
+  done          Boolean      @default(false)
+  doneAt        DateTime?
+  cost          Decimal?     @db.Decimal(12, 2)
+  paid          Decimal      @default(0) @db.Decimal(12, 2)
+  notes         String?
+  sortOrder     Int          @default(0)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([weddingId])
+  @@map("wedding_tasks")
+}
+
+// inviteToken powers personal e-kad links (?g=token) that RSVP for this guest.
+model WeddingGuest {
+  id          String      @id @default(uuid()) @db.Uuid
+  weddingId   String      @db.Uuid
+  wedding     Wedding     @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  name        String
+  phone       String?
+  side        WeddingSide @default(BOTH)
+  group       String?
+  pax         Int         @default(1)
+  rsvpStatus  RsvpStatus  @default(PENDING)
+  rsvpPax     Int?
+  rsvpNote    String?
+  rsvpAt      DateTime?
+  source      String      @default("MANUAL")
+  inviteToken String      @unique @default(uuid()) @db.Uuid
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([weddingId])
+  @@map("wedding_guests")
+}
+
+// The e-kad. content holds the card's text, events, contacts, salam kaut and
+// RSVP settings (validated by the API); only PUBLISHED cards are public.
+model WeddingCard {
+  id          String     @id @default(uuid()) @db.Uuid
+  weddingId   String     @unique @db.Uuid
+  wedding     Wedding    @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  slug        String     @unique
+  status      CardStatus @default(DRAFT)
+  theme       String     @default("lavender")
+  content     Json
+  publishedAt DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@map("wedding_cards")
+}
+
+// Ucapan left by guests on the e-kad; the couple can hide any of them.
+model WeddingWish {
+  id        String   @id @default(uuid()) @db.Uuid
+  weddingId String   @db.Uuid
+  wedding   Wedding  @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  guestName String
+  message   String
+  hidden    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([weddingId, createdAt])
+  @@map("wedding_wishes")
+}
+
+// Gift wishlist shown on the e-kad; a guest can claim an item so it isn't doubled.
+model WeddingGift {
+  id        String    @id @default(uuid()) @db.Uuid
+  weddingId String    @db.Uuid
+  wedding   Wedding   @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  name      String
+  link      String?
+  note      String?
+  claimedBy String?
+  claimedAt DateTime?
+  sortOrder Int       @default(0)
+  createdAt DateTime  @default(now())
+
+  @@index([weddingId])
+  @@map("wedding_gifts")
 }

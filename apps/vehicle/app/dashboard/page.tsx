@@ -106,24 +106,24 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-3xl border border-white/10 bg-white/5 p-5">
+            <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+              <div className="rounded-3xl border border-white/10 bg-white/5 p-4 sm:p-5">
                 <p className="text-xs uppercase tracking-wide text-slate-400">Active Vehicles</p>
-                <p className="mt-2 text-2xl font-semibold">{vehicles.length}</p>
+                <p className="mt-2 break-words text-lg font-semibold sm:text-2xl">{vehicles.length}</p>
               </div>
-              <div className="rounded-3xl border border-white/10 bg-white/5 p-5">
+              <div className="rounded-3xl border border-white/10 bg-white/5 p-4 sm:p-5">
                 <p className="text-xs uppercase tracking-wide text-slate-400">Due Soon</p>
-                <p className={`mt-2 text-2xl font-semibold ${dueSoonCount > 0 ? "text-amber-300" : ""}`}>
+                <p className={`mt-2 break-words text-lg font-semibold sm:text-2xl ${dueSoonCount > 0 ? "text-amber-300" : ""}`}>
                   {dueSoonCount}
                 </p>
               </div>
-              <div className="rounded-3xl border border-white/10 bg-white/5 p-5">
+              <div className="rounded-3xl border border-white/10 bg-white/5 p-4 sm:p-5">
                 <p className="text-xs uppercase tracking-wide text-slate-400">Spent This Year</p>
-                <p className="mt-2 text-2xl font-semibold text-rose-400">{formatMoney(spentThisYear)}</p>
+                <p className="mt-2 break-words text-lg font-semibold sm:text-2xl text-rose-400">{formatMoney(spentThisYear)}</p>
               </div>
-              <div className="rounded-3xl border border-white/10 bg-white/5 p-5">
+              <div className="rounded-3xl border border-white/10 bg-white/5 p-4 sm:p-5">
                 <p className="text-xs uppercase tracking-wide text-slate-400">Total Mileage</p>
-                <p className="mt-2 text-2xl font-semibold">{formatMileage(totalMileage)}</p>
+                <p className="mt-2 break-words text-lg font-semibold sm:text-2xl">{formatMileage(totalMileage)}</p>
               </div>
             </div>
 
@@ -202,7 +202,7 @@ export default function DashboardPage() {
                 <div className="rounded-[2rem] border border-white/10 bg-white/5 p-6">
                   <div className="mb-4 flex items-center justify-between">
                     <h2 className="text-lg font-semibold">Recent Services</h2>
-                    <Link href="/services" className="text-sm text-cyan-300 transition hover:text-cyan-200">
+                    <Link href="/services" className="-my-1 py-1.5 text-sm text-cyan-300 transition hover:text-cyan-200">
                       View all →
                     </Link>
                   </div>
