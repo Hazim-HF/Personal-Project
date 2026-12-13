@@ -1,4 +1,16 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+// NEXT_PUBLIC_API_URL is baked in when the site is built. If a deploy is ever
+// built without it, the live site still uses the hosted API rather than
+// localhost (nothing there on a visitor's device or on Vercel's servers):
+// in the browser on a *.hazimfitri.com address, and on the server in
+// Vercel's production deployment.
+function apiUrl() {
+  if (process.env.NEXT_PUBLIC_API_URL) return process.env.NEXT_PUBLIC_API_URL;
+  const live =
+    typeof window === "undefined"
+      ? process.env.VERCEL_ENV === "production"
+      : /(^|\.)hazimfitri\.com$/.test(window.location.hostname);
+  return live ? "https://api.hazimfitri.com" : "http://localhost:5000";
+}
 
 export class ApiError extends Error {
   status: number;
@@ -10,7 +22,7 @@ export class ApiError extends Error {
 }
 
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await fetch(`${apiUrl()}${path}`, {
     ...options,
     credentials: "include",
     headers: {
@@ -28,7 +40,8 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   return body as T;
 }
 
-export const API_BASE = API_URL;
+// Used by the server-rendered public e-kad page.
+export const API_BASE = apiUrl();
 
 // ---------------------------------------------------------------------------
 // Auth (shared with the other apps behind the same API)
