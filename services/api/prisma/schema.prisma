@@ -504,6 +504,10 @@ model Wedding {
   gifts  WeddingGift[]
   notes  WeddingNote[]
 
+  taarufQuestions  TaarufQuestion[]
+  taarufCandidates TaarufCandidate[]
+  taarufNotes      TaarufNote[]
+
   @@map("weddings")
 }
 
@@ -620,4 +624,88 @@ model WeddingNote {
 
   @@index([weddingId])
   @@map("wedding_notes")
+}
+
+// ------------------------------------------------------------
+// Taaruf notebook: the questions to ask a prospective spouse, how each
+// candidate answered, the user's own answers and related notes. Private to
+// the planner: never shown on the public e-kad.
+// ------------------------------------------------------------
+
+model TaarufQuestion {
+  id             String         @id @default(uuid()) @db.Uuid
+  weddingId      String         @db.Uuid
+  wedding        Wedding        @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  text           String
+  category       String
+  priority       String // WAJIB | PENTING | BONUS
+  timing         String // AWAL | PERTENGAHAN | SEBELUM_RISIK
+  // Better not asked during taaruf itself (kept for reference).
+  notRecommended Boolean        @default(false)
+  // "Persiapan diri": the user's own readiness and answer to the question.
+  selfStatus     String? // READY | WORK | UNSURE
+  selfAnswer     String         @default("")
+  selfPlan       String         @default("")
+  sortOrder      Int            @default(0)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  answers        TaarufAnswer[]
+
+  @@index([weddingId])
+  @@map("taaruf_questions")
+}
+
+model TaarufCandidate {
+  id        String         @id @default(uuid()) @db.Uuid
+  weddingId String         @db.Uuid
+  wedding   Wedding        @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  name      String
+  note      String         @default("")
+  // Checklist verdicts keyed by criterion (a CHECKLIST TaarufNote id): "YES" | "NO".
+  checklist Json           @default("{}")
+  sortOrder Int            @default(0)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  answers   TaarufAnswer[]
+
+  @@index([weddingId])
+  @@map("taaruf_candidates")
+}
+
+// A question asked to one candidate, with how it went.
+model TaarufAnswer {
+  id          String          @id @default(uuid()) @db.Uuid
+  questionId  String          @db.Uuid
+  question    TaarufQuestion  @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  candidateId String          @db.Uuid
+  candidate   TaarufCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  status      String // ASKED | MATCH | DISCUSS | RED_FLAG
+  answer      String          @default("")
+  note        String          @default("")
+  askedAt     DateTime?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@unique([questionId, candidateId])
+  @@index([candidateId])
+  @@map("taaruf_answers")
+}
+
+// NOTE: dated notes and reminders; CHECKLIST: the criteria every candidate is
+// checked against; AFTER_NIKAH: references kept for after the nikah.
+model TaarufNote {
+  id        String    @id @default(uuid()) @db.Uuid
+  weddingId String    @db.Uuid
+  wedding   Wedding   @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  kind      String
+  title     String    @default("")
+  body      String    @default("")
+  source    String?
+  noteDate  DateTime?
+  sortOrder Int       @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([weddingId])
+  @@map("taaruf_notes")
 }

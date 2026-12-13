@@ -236,6 +236,103 @@ export const updateNote = (id: string, input: NoteInput) =>
 export const deleteNote = (id: string) => apiFetch<{ message: string }>(`/api/wedding/notes/${id}`, { method: "DELETE" });
 
 // ---------------------------------------------------------------------------
+// Taaruf notebook (private: never shown on the e-kad)
+
+export type TaarufPriority = "WAJIB" | "PENTING" | "BONUS";
+export type TaarufTiming = "AWAL" | "PERTENGAHAN" | "SEBELUM_RISIK";
+export type SelfStatus = "READY" | "WORK" | "UNSURE";
+export type AnswerStatus = "ASKED" | "MATCH" | "DISCUSS" | "RED_FLAG";
+export type TaarufNoteKind = "NOTE" | "CHECKLIST" | "AFTER_NIKAH";
+export type Verdict = "YES" | "NO";
+
+export type TaarufQuestion = {
+  id: string;
+  text: string;
+  category: string;
+  priority: TaarufPriority;
+  timing: TaarufTiming;
+  notRecommended: boolean;
+  selfStatus: SelfStatus | null;
+  selfAnswer: string;
+  selfPlan: string;
+  sortOrder: number;
+};
+
+export type TaarufCandidate = {
+  id: string;
+  name: string;
+  note: string;
+  // Verdict per checklist criterion (a CHECKLIST note's id).
+  checklist: Record<string, Verdict>;
+  sortOrder: number;
+};
+
+export type TaarufAnswer = {
+  id: string;
+  questionId: string;
+  candidateId: string;
+  status: AnswerStatus;
+  answer: string;
+  note: string;
+  askedAt: string | null;
+  updatedAt: string;
+};
+
+export type TaarufNote = {
+  id: string;
+  kind: TaarufNoteKind;
+  title: string;
+  body: string;
+  source: string | null;
+  noteDate: string | null;
+  sortOrder: number;
+  updatedAt: string;
+};
+
+export type Taaruf = {
+  questions: TaarufQuestion[];
+  candidates: TaarufCandidate[];
+  answers: TaarufAnswer[];
+  notes: TaarufNote[];
+};
+
+export const getTaaruf = () => apiFetch<Taaruf>("/api/wedding/taaruf");
+
+export type TaarufQuestionInput = Partial<Omit<TaarufQuestion, "id" | "sortOrder">>;
+
+export const createTaarufQuestion = (input: TaarufQuestionInput) =>
+  apiFetch<{ question: TaarufQuestion }>("/api/wedding/taaruf/questions", { method: "POST", body: JSON.stringify(input) });
+export const updateTaarufQuestion = (id: string, input: TaarufQuestionInput) =>
+  apiFetch<{ question: TaarufQuestion }>(`/api/wedding/taaruf/questions/${id}`, { method: "PATCH", body: JSON.stringify(input) });
+export const deleteTaarufQuestion = (id: string) =>
+  apiFetch<{ message: string }>(`/api/wedding/taaruf/questions/${id}`, { method: "DELETE" });
+
+export type TaarufCandidateInput = Partial<Pick<TaarufCandidate, "name" | "note" | "checklist">>;
+
+export const createTaarufCandidate = (input: TaarufCandidateInput) =>
+  apiFetch<{ candidate: TaarufCandidate }>("/api/wedding/taaruf/candidates", { method: "POST", body: JSON.stringify(input) });
+export const updateTaarufCandidate = (id: string, input: TaarufCandidateInput) =>
+  apiFetch<{ candidate: TaarufCandidate }>(`/api/wedding/taaruf/candidates/${id}`, { method: "PATCH", body: JSON.stringify(input) });
+export const deleteTaarufCandidate = (id: string) =>
+  apiFetch<{ message: string }>(`/api/wedding/taaruf/candidates/${id}`, { method: "DELETE" });
+
+// status null clears what was recorded for that question and candidate.
+export const saveTaarufAnswer = (
+  input: { questionId: string; candidateId: string; status?: AnswerStatus | null } & Partial<
+    Pick<TaarufAnswer, "answer" | "note" | "askedAt">
+  >
+) => apiFetch<{ answer: TaarufAnswer | null }>("/api/wedding/taaruf/answers", { method: "PUT", body: JSON.stringify(input) });
+
+export type TaarufNoteInput = Partial<Pick<TaarufNote, "kind" | "title" | "body" | "source" | "noteDate">>;
+
+export const createTaarufNote = (input: TaarufNoteInput) =>
+  apiFetch<{ note: TaarufNote }>("/api/wedding/taaruf/notes", { method: "POST", body: JSON.stringify(input) });
+export const updateTaarufNote = (id: string, input: TaarufNoteInput) =>
+  apiFetch<{ note: TaarufNote }>(`/api/wedding/taaruf/notes/${id}`, { method: "PATCH", body: JSON.stringify(input) });
+export const deleteTaarufNote = (id: string) =>
+  apiFetch<{ message: string }>(`/api/wedding/taaruf/notes/${id}`, { method: "DELETE" });
+
+// ---------------------------------------------------------------------------
 // Public e-kad (no login)
 
 export type PublicCard = {

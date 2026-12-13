@@ -190,7 +190,8 @@ async function updateWedding(req, res) {
   res.json({ wedding: serializeWedding(await loadWedding(req.user.id)) });
 }
 
-// Deletes the wedding and everything under it (tasks, guests, e-kad, wishes, gifts).
+// Deletes the wedding and everything under it (tasks, guests, e-kad, wishes,
+// gifts, notes and the taaruf notebook).
 async function deleteWedding(req, res) {
   const wedding = await requireWedding(req, res);
   if (!wedding) return;

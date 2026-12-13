@@ -5,6 +5,7 @@ import { ApiError, createNote, deleteNote, updateNote, type Note, type NoteCateg
 import { useLang } from "@/lib/i18n";
 import { formatDate } from "@/lib/wedding";
 import { useReadyWedding } from "../WeddingContext";
+import InfoSwitch from "./InfoSwitch";
 import { card, chip, dangerButton, input, label, primaryButton, secondaryButton } from "../ui";
 
 const CATEGORIES: NoteCategory[] = ["NIKAH", "KONTAK", "DOKUMEN", "KEWANGAN", "IDEA", "LAIN"];
@@ -94,6 +95,7 @@ export default function InfoPage() {
 
   return (
     <div className="space-y-5">
+      <InfoSwitch />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="font-serif text-3xl text-ink-strong">{t("info.title")}</h1>

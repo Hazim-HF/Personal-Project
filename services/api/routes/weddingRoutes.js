@@ -1,5 +1,6 @@
 const express = require("express");
 const c = require("../controllers/weddingController");
+const taaruf = require("../controllers/taarufController");
 
 const router = express.Router();
 
@@ -30,5 +31,18 @@ router.delete("/gifts/:id", c.deleteGift);
 router.post("/notes", c.createNote);
 router.patch("/notes/:id", c.updateNote);
 router.delete("/notes/:id", c.deleteNote);
+
+// Taaruf notebook (private to the planner)
+router.get("/taaruf", taaruf.getTaaruf);
+router.post("/taaruf/questions", taaruf.createQuestion);
+router.patch("/taaruf/questions/:id", taaruf.updateQuestion);
+router.delete("/taaruf/questions/:id", taaruf.deleteQuestion);
+router.post("/taaruf/candidates", taaruf.createCandidate);
+router.patch("/taaruf/candidates/:id", taaruf.updateCandidate);
+router.delete("/taaruf/candidates/:id", taaruf.deleteCandidate);
+router.put("/taaruf/answers", taaruf.saveAnswer);
+router.post("/taaruf/notes", taaruf.createNote);
+router.patch("/taaruf/notes/:id", taaruf.updateNote);
+router.delete("/taaruf/notes/:id", taaruf.deleteNote);
 
 module.exports = router;
