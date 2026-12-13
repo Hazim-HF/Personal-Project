@@ -3,7 +3,7 @@
 import { type ReactNode } from "react";
 import { type Transaction } from "@/lib/api";
 import { monthKey } from "@/lib/finance";
-import { COLORS, formatRM } from "./charts";
+import { COLORS, formatRM } from "@/app/dashboard/charts";
 
 // Pieces shared by the month view and its savings goals.
 

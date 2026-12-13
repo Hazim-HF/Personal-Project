@@ -19,6 +19,17 @@ const NAV_LINKS = [
     icon: icon(<path d="M3 13h8V3H3v10zm10 8h8V11h-8v10zM3 21h8v-6H3v6zm10-18v6h8V3h-8z" />),
   },
   {
+    href: "/monthly",
+    label: "Monthly",
+    short: "Monthly",
+    icon: icon(
+      <>
+        <rect x="3" y="5" width="18" height="16" rx="2" />
+        <path d="M16 3v4M8 3v4M3 10h18M8 14h3v3H8z" />
+      </>
+    ),
+  },
+  {
     href: "/transactions",
     label: "Transactions",
     short: "Activity",
@@ -105,7 +116,7 @@ export default function AppNav() {
         className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-slate-950/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
         aria-label="Main"
       >
-        <ul className="grid grid-cols-5">
+        <ul className="grid grid-cols-6">
           {NAV_LINKS.map((link) => {
             const active = isActive(link.href);
             return (

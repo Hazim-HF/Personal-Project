@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { type Account, type Budget, type SavingsGoal, type Transaction } from "@/lib/api";
+import { type Account, type Transaction } from "@/lib/api";
 import ExportMenu from "@/app/components/ExportMenu";
 import {
   classifyExpense,
@@ -25,7 +25,6 @@ import {
   REST_COLOR,
   formatRM,
 } from "./charts";
-import MonthView from "./MonthView";
 import TransactionsModal, { type Drilldown } from "./TransactionsModal";
 
 type Range = "6m" | "12m" | "ytd" | "all";
@@ -122,24 +121,14 @@ const tileClass = "rounded-3xl border border-white/10 bg-white/5 p-5";
 export default function DashboardView({
   accounts,
   transactions,
-  budgets = [],
-  goals = null,
-  onGoalsChange,
   ownerName = "",
 }: {
   accounts: Account[];
   transactions: Transaction[];
-  // Standing monthly budgets, for the month view.
-  budgets?: Budget[];
-  // Savings goals for the month view; null when they couldn't be loaded.
-  goals?: SavingsGoal[] | null;
-  onGoalsChange?: (goals: SavingsGoal[]) => void;
   // Used to spot transfers to your own accounts among payees.
   ownerName?: string;
 }) {
   const ownerFirstName = ownerName.trim().split(/\s+/)[0]?.toUpperCase() ?? "";
-  // "month": one month at a glance, budget-planner style. "trends": months side by side.
-  const [view, setView] = useState<"month" | "trends">("month");
   const [range, setRange] = useState<Range>("12m");
   const [includeLocked, setIncludeLocked] = useState(false);
   const [spendView, setSpendView] = useState<"merchant" | "category" | "account">("merchant");
@@ -494,40 +483,6 @@ export default function DashboardView({
         <ExportMenu transactions={transactions} />
       </div>
 
-      <div role="tablist" aria-label="Dashboard view" className="mt-6 inline-flex rounded-full border border-white/10 bg-white/5 p-1 text-sm">
-        {(
-          [
-            ["month", "This month"],
-            ["trends", "Trends"],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={view === id}
-            onClick={() => setView(id)}
-            className={`rounded-full px-5 py-1.5 transition ${
-              view === id ? "bg-cyan-400 font-medium text-slate-950" : "text-slate-300 hover:text-white"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      {view === "month" ? (
-        <MonthView
-          accounts={accounts}
-          transactions={transactions}
-          budgets={budgets}
-          goals={goals}
-          onGoalsChange={onGoalsChange}
-          ownerFirstName={ownerFirstName}
-          onDrill={setDrill}
-        />
-      ) : (
-      <>
       {/* One filter row; it scopes everything below. */}
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <div className="flex rounded-full border border-white/10 bg-white/5 p-1 text-sm">
@@ -1008,8 +963,6 @@ export default function DashboardView({
           </div>
         )}
       </section>
-      </>
-      )}
 
       {drill && <TransactionsModal drill={drill} onClose={closeDrill} />}
     </>

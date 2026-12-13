@@ -12,10 +12,10 @@ import {
   merchantName,
   monthKey,
 } from "@/lib/finance";
-import { COLORS, ChartCard, ColumnChart, formatRM } from "./charts";
+import { COLORS, ChartCard, ColumnChart, formatRM } from "@/app/dashboard/charts";
 import { Bar, Empty, Panel, keyOf, monthName, shiftMonth } from "./monthParts";
 import SavingsGoals from "./SavingsGoals";
-import { type Drilldown } from "./TransactionsModal";
+import { type Drilldown } from "@/app/dashboard/TransactionsModal";
 
 // One month at a glance, budget-planner style: headline tiles, progress cards,
 // daily spending and the tables behind them. KWSP & Tabung Haji are left out

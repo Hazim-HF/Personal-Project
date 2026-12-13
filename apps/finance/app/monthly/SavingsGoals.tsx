@@ -12,9 +12,9 @@ import {
   type Transaction,
 } from "@/lib/api";
 import { monthKey } from "@/lib/finance";
-import { formatRM } from "./charts";
+import { formatRM } from "@/app/dashboard/charts";
 import { Bar, Panel, keyOf, monthName } from "./monthParts";
-import { type Drilldown } from "./TransactionsModal";
+import { type Drilldown } from "@/app/dashboard/TransactionsModal";
 
 // Savings goals for the month view, budget-planner style: for each goal, what
 // it needs each month to reach its target in time, what actually went in this
