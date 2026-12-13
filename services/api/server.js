@@ -280,6 +280,9 @@ app.use((err, req, res, next) => {
   res.status(500).json({ message: "Server error" });
 });
 
-app.listen(PORT, () => {
+// Express 5 also calls this on a failed start (e.g. the port is already in
+// use), so surface the error instead of claiming the server is up.
+app.listen(PORT, (error) => {
+  if (error) throw error;
   console.log(`Server running on port ${PORT}`);
 });
