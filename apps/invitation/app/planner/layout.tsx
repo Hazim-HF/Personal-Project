@@ -19,6 +19,12 @@ const NAV_ICONS: Record<string, ReactNode> = {
   ),
   "/planner/guests": icon(<path d="M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm13 9v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8" />),
   "/planner/ekad": icon(<path d="M4 5h16v14H4zM4 6l8 6 8-6" />),
+  "/planner/info": icon(
+    <>
+      <path d="M6 3h9l4 4v14H6z" />
+      <path d="M15 3v4h4M9 12h6M9 16h6" />
+    </>
+  ),
 };
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -49,6 +55,7 @@ function Shell({ children }: { children: ReactNode }) {
     { href: "/planner/budget", label: t("nav.budget"), short: t("nav.budget") },
     { href: "/planner/guests", label: t("nav.guests"), short: t("nav.guests") },
     { href: "/planner/ekad", label: t("nav.ekad"), short: t("nav.ekad") },
+    { href: "/planner/info", label: t("nav.info"), short: t("nav.info") },
   ];
 
   async function signOut() {
@@ -98,13 +105,13 @@ function Shell({ children }: { children: ReactNode }) {
         {!loading && !error && (wedding ? children : <Onboarding />)}
       </main>
 
-      {/* Phones: app-style tab bar for the five planner sections. */}
+      {/* Phones: app-style tab bar for the planner sections. */}
       {wedding && (
         <nav
           className="fixed inset-x-0 bottom-0 z-40 border-t border-paper-edge bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
           aria-label="Planner"
         >
-          <ul className="grid grid-cols-5">
+          <ul className="grid grid-cols-6">
             {links.map((link) => {
               const active = link.href === "/planner" ? pathname === "/planner" : pathname.startsWith(link.href);
               return (

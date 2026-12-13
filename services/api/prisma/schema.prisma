@@ -502,6 +502,7 @@ model Wedding {
   card   WeddingCard?
   wishes WeddingWish[]
   gifts  WeddingGift[]
+  notes  WeddingNote[]
 
   @@map("weddings")
 }
@@ -601,4 +602,22 @@ model WeddingGift {
 
   @@index([weddingId])
   @@map("wedding_gifts")
+}
+
+// Private notes about the marriage (nikah details, contacts, documents,
+// money, ideas...). Never shown on the public e-kad.
+model WeddingNote {
+  id        String   @id @default(uuid()) @db.Uuid
+  weddingId String   @db.Uuid
+  wedding   Wedding  @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  category  String
+  title     String
+  body      String   @default("")
+  link      String?
+  pinned    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([weddingId])
+  @@map("wedding_notes")
 }

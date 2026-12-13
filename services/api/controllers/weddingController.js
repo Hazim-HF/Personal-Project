@@ -3,6 +3,7 @@ const { STAGES, CATEGORIES, TEMPLATES, TEMPLATE_BY_KEY } = require("../lib/weddi
 const { THEMES, cleanContent, defaultContent, slugify, isValidSlug } = require("../lib/ekadContent");
 
 const SIDES = ["BRIDE", "GROOM", "BOTH"];
+const NOTE_CATEGORIES = ["NIKAH", "KONTAK", "DOKUMEN", "KEWANGAN", "IDEA", "LAIN"];
 const RSVP_STATUSES = ["PENDING", "ATTENDING", "DECLINED"];
 
 const str = (value, max) => (typeof value === "string" ? value.trim().slice(0, max) : "");
@@ -72,9 +73,21 @@ async function loadWedding(userId) {
       card: true,
       wishes: { orderBy: { createdAt: "desc" } },
       gifts: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
+      notes: { orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }] },
     },
   });
 }
+
+const serializeNote = (n) => ({
+  id: n.id,
+  category: n.category,
+  title: n.title,
+  body: n.body,
+  link: n.link,
+  pinned: n.pinned,
+  createdAt: n.createdAt,
+  updatedAt: n.updatedAt,
+});
 
 function serializeWedding(w) {
   return {
@@ -88,6 +101,7 @@ function serializeWedding(w) {
     card: serializeCard(w.card),
     wishes: w.wishes.map((x) => ({ id: x.id, guestName: x.guestName, message: x.message, hidden: x.hidden, createdAt: x.createdAt })),
     gifts: w.gifts.map((g) => ({ id: g.id, name: g.name, link: g.link, note: g.note, claimedBy: g.claimedBy, claimedAt: g.claimedAt })),
+    notes: w.notes.map(serializeNote),
   };
 }
 
@@ -467,6 +481,58 @@ async function deleteGift(req, res) {
   res.json({ message: "Gift deleted" });
 }
 
+// ---------------------------------------------------------------------------
+// Notes ("Maklumat"): private, free-form information about the marriage.
+
+function noteFields(body, { partial }) {
+  const data = {};
+  if (body.category !== undefined || !partial) {
+    if (!NOTE_CATEGORIES.includes(body.category)) return { error: `category must be one of ${NOTE_CATEGORIES.join(", ")}` };
+    data.category = body.category;
+  }
+  if (body.title !== undefined || !partial) {
+    const title = str(body.title, 120);
+    if (!title) return { error: "title is required" };
+    data.title = title;
+  }
+  if (body.body !== undefined) data.body = typeof body.body === "string" ? body.body.slice(0, 5000) : "";
+  if (body.link !== undefined) {
+    const link = str(body.link, 500);
+    if (link && !/^https?:\/\//i.test(link)) return { error: "link must start with http:// or https://" };
+    data.link = link || null;
+  }
+  if (body.pinned !== undefined) data.pinned = Boolean(body.pinned);
+  return { data };
+}
+
+async function createNote(req, res) {
+  const wedding = await requireWedding(req, res);
+  if (!wedding) return;
+  const { data, error } = noteFields(req.body, { partial: false });
+  if (error) return res.status(400).json({ message: error });
+  const note = await prisma.weddingNote.create({ data: { ...data, weddingId: wedding.id } });
+  res.status(201).json({ note: serializeNote(note) });
+}
+
+async function updateNote(req, res) {
+  const wedding = await requireWedding(req, res);
+  if (!wedding) return;
+  const existing = await prisma.weddingNote.findFirst({ where: { id: req.params.id, weddingId: wedding.id } });
+  if (!existing) return res.status(404).json({ message: "Note not found" });
+  const { data, error } = noteFields(req.body, { partial: true });
+  if (error) return res.status(400).json({ message: error });
+  const note = await prisma.weddingNote.update({ where: { id: existing.id }, data });
+  res.json({ note: serializeNote(note) });
+}
+
+async function deleteNote(req, res) {
+  const wedding = await requireWedding(req, res);
+  if (!wedding) return;
+  const { count } = await prisma.weddingNote.deleteMany({ where: { id: req.params.id, weddingId: wedding.id } });
+  if (!count) return res.status(404).json({ message: "Note not found" });
+  res.json({ message: "Note deleted" });
+}
+
 module.exports = {
   getWedding,
   createWedding,
@@ -486,4 +552,7 @@ module.exports = {
   createGift,
   updateGift,
   deleteGift,
+  createNote,
+  updateNote,
+  deleteNote,
 };

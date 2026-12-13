@@ -129,6 +129,20 @@ export type Card = {
 export type Wish = { id: string; guestName: string; message: string; hidden?: boolean; createdAt: string };
 export type Gift = { id: string; name: string; link: string | null; note: string | null; claimedBy?: string | null; claimed?: boolean };
 
+export type NoteCategory = "NIKAH" | "KONTAK" | "DOKUMEN" | "KEWANGAN" | "IDEA" | "LAIN";
+
+// Private information about the marriage ("Maklumat"); never shown on the e-kad.
+export type Note = {
+  id: string;
+  category: NoteCategory;
+  title: string;
+  body: string;
+  link: string | null;
+  pinned: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type Wedding = {
   id: string;
   brideName: string;
@@ -140,6 +154,7 @@ export type Wedding = {
   card: Card | null;
   wishes: Wish[];
   gifts: Gift[];
+  notes: Note[];
 };
 
 export const getWedding = () => apiFetch<{ wedding: Wedding | null }>("/api/wedding");
@@ -198,6 +213,14 @@ export const createGift = (input: { name: string; link?: string; note?: string }
 export const unclaimGift = (id: string) =>
   apiFetch<{ message: string }>(`/api/wedding/gifts/${id}`, { method: "PATCH", body: JSON.stringify({ claimedBy: null }) });
 export const deleteGift = (id: string) => apiFetch<{ message: string }>(`/api/wedding/gifts/${id}`, { method: "DELETE" });
+
+export type NoteInput = Partial<Pick<Note, "category" | "title" | "body" | "link" | "pinned">>;
+
+export const createNote = (input: NoteInput) =>
+  apiFetch<{ note: Note }>("/api/wedding/notes", { method: "POST", body: JSON.stringify(input) });
+export const updateNote = (id: string, input: NoteInput) =>
+  apiFetch<{ note: Note }>(`/api/wedding/notes/${id}`, { method: "PATCH", body: JSON.stringify(input) });
+export const deleteNote = (id: string) => apiFetch<{ message: string }>(`/api/wedding/notes/${id}`, { method: "DELETE" });
 
 // ---------------------------------------------------------------------------
 // Public e-kad (no login)

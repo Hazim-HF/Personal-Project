@@ -27,4 +27,8 @@ router.post("/gifts", c.createGift);
 router.patch("/gifts/:id", c.updateGift);
 router.delete("/gifts/:id", c.deleteGift);
 
+router.post("/notes", c.createNote);
+router.patch("/notes/:id", c.updateNote);
+router.delete("/notes/:id", c.deleteNote);
+
 module.exports = router;
