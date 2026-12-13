@@ -71,6 +71,9 @@ const DEFAULT_WEIGHTS: Record<string, number> = {
   Entertainment: 15,
   Subscriptions: 15,
   Other: 10,
+  Education: 10,
+  "Charity & Zakat": 5,
+  "Gifts & Family": 10,
   "Savings & Investments": 100,
 };
 

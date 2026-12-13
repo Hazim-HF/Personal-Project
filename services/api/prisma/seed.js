@@ -16,6 +16,9 @@ const defaultCategories = [
   { name: "Shopping", type: "EXPENSE", icon: "\u{1F6CD}️" },
   { name: "Entertainment", type: "EXPENSE", icon: "\u{1F3AC}" },
   { name: "Savings & Investments", type: "EXPENSE", icon: "\u{1F4C8}" },
+  { name: "Education", type: "EXPENSE", icon: "\u{1F393}" },
+  { name: "Gifts & Family", type: "EXPENSE", icon: "\u{1F381}" },
+  { name: "Charity & Zakat", type: "EXPENSE", icon: "\u{1F932}" },
   { name: "Other", type: "EXPENSE", icon: "\u{1F4CB}" },
 ];
 

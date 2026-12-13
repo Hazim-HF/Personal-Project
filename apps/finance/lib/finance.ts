@@ -120,16 +120,20 @@ export const CATEGORY_BUCKET: Record<string, Bucket> = {
   Entertainment: "wants",
   Other: "wants",
   "Savings & Investments": "savings",
+  Education: "needs",
+  "Charity & Zakat": "needs",
+  "Gifts & Family": "wants",
 };
 
 // Keyword rules for guessing the category of an uncategorized expense from
 // its merchant/description. First match wins, so specific rules go first.
-// `bucket` overrides the category's default bucket (e.g. tuition is "Other"
-// but clearly a need).
+// `bucket` overrides the category's default bucket (e.g. a passport is
+// "Other" but clearly a need).
 const GUESS_RULES: { pattern: RegExp; category: string; bucket?: Bucket }[] = [
   { pattern: /\b(AHAM|MOOMOO|ASNB|AMANAH SAHAM|STASHAWAY|WAHED|VERSA|LUNO|ASB)\b/, category: "Savings & Investments" },
-  { pattern: /\b(UNIVERSITI|UKM|UITM|YURAN|PENDID|TUITION|KOLEJ|SCHOOL)\b/, category: "Other", bucket: "needs" },
-  { pattern: /\b(ZAKAT)\b/, category: "Other", bucket: "needs" },
+  { pattern: /\b(UNIVERSITI|UKM|UITM|YURAN|PENDID|TUITION|KOLEJ|SCHOOL)\b/, category: "Education" },
+  { pattern: /\b(ZAKAT|MASJID|SURAU|MUSOLLA|MADRASATUL|NKF)\b/, category: "Charity & Zakat" },
+  { pattern: /\b(HADIAH|FAREWELL|DUIT RAYA)\b/, category: "Gifts & Family" },
   { pattern: /\b(SEWA|RENT|RUMAH)\b/, category: "Housing & Rent" },
   // Car takaful/insurance names the plate number ("takaful VBW4520"); road tax too.
   { pattern: /\b(TAKAFUL|INSURANS|INSURANCE)\s+[A-Z]{1,3}\s?\d{1,4}\b|\b(ROAD ?TAX|JPJ|CUKAI JALAN)\b/, category: "Transport" },
