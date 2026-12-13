@@ -9,6 +9,17 @@
 
 :root {
   color-scheme: dark;
+
+  /* Spending-category colours (dashboard). Six slots in a fixed order plus a
+     grey for "everything else"; checked for colour-blind separation and 3:1
+     contrast against the dark card surface (#0f1323). */
+  --cat-1: #338ced; /* blue */
+  --cat-2: #e76624; /* orange */
+  --cat-3: #00a888; /* aqua */
+  --cat-4: #d28e05; /* yellow */
+  --cat-5: #e24d8b; /* magenta */
+  --cat-6: #0aac23; /* green */
+  --cat-rest: #64748b;
 }
 
 /*
@@ -46,6 +57,16 @@
   --color-rose-400: oklch(58.6% 0.253 17.585);
   --color-amber-300: oklch(55.5% 0.163 48.998);
   --color-amber-400: oklch(66.6% 0.179 58.318);
+
+  /* Same hues, stepped for the light card surface (#eceef1). Some fall under
+     3:1 there, so the card always names each category beside its amount. */
+  --cat-1: #257de0;
+  --cat-2: #f47230;
+  --cat-3: #00b894;
+  --cat-4: #f2a600;
+  --cat-5: #ee7fac;
+  --cat-6: #008a17;
+  --cat-rest: #94a3b8;
 }
 
 body {

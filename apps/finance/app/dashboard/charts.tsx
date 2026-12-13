@@ -15,6 +15,12 @@ export const COLORS = {
   muted: "#94a3b8",
 };
 
+// One colour per spending category, in a fixed order (the --cat-* variables in
+// globals.css, stepped for each theme). Stack them in this order: only
+// neighbouring slots are checked to stay apart under colour blindness.
+export const CATEGORY_COLORS = [1, 2, 3, 4, 5, 6].map((n) => `var(--cat-${n})`);
+export const REST_COLOR = "var(--cat-rest)";
+
 const BAR_MAX = 24;
 const MIN_BAND = 28;
 const RADIUS = 4;
@@ -197,6 +203,8 @@ export function ChartCard({
 
 // ---------------------------------------------------------------------------
 // Vertical columns: one or more series per category, on one shared axis.
+// Side by side by default; `stacked` piles them into one column (positive
+// values only), first series at the bottom.
 
 export type ColumnSeries = { name: string; color: string; values: number[] };
 
@@ -208,6 +216,8 @@ export function ColumnChart({
   format = formatRM,
   axisFormat = formatCompactRM,
   labelExtremes = false,
+  stacked = false,
+  highlight = null,
   onSelect,
 }: {
   categories: string[];
@@ -219,6 +229,9 @@ export function ColumnChart({
   format?: (value: number) => string;
   axisFormat?: (value: number) => string;
   labelExtremes?: boolean;
+  stacked?: boolean;
+  // Name of a series to pick out; the others fade.
+  highlight?: string | null;
   // Called with the category index when a column group is clicked.
   onSelect?: (index: number) => void;
 }) {
@@ -233,19 +246,39 @@ export function ColumnChart({
   const scrolls = width > 0 && chartW > width;
   const plotW = Math.max(chartW - margin.left - margin.right, 0);
   const plotH = height - margin.top - margin.bottom;
-  const all = series.flatMap((s) => s.values);
+  const totals = categories.map((_, i) => series.reduce((s, ser) => s + (ser.values[i] ?? 0), 0));
+  const all = stacked ? totals : series.flatMap((s) => s.values);
   const { ticks, lo, hi } = niceTicks(Math.min(...all, 0), Math.max(...all, 0));
   const y = (v: number) => margin.top + ((hi - v) / (hi - lo)) * plotH;
   const band = categories.length ? plotW / categories.length : 0;
-  const k = series.length;
+  const k = stacked ? 1 : series.length;
   const barW = Math.max(Math.min(BAR_MAX, (band * 0.72 - 2 * (k - 1)) / k), 2);
   const groupW = barW * k + 2 * (k - 1);
   const labelEvery = Math.max(1, Math.ceil(categories.length / Math.max(plotW / 56, 1)));
+  const fade = (name: string) => (highlight && highlight !== name ? 0.2 : 1);
+
+  // One stacked column: a 2px surface gap between segments, and only the top
+  // segment gets the rounded data end.
+  function stack(i: number, x: number) {
+    const visible = series.filter((s) => (s.values[i] ?? 0) > 0);
+    let base = 0;
+    return visible.map((s, j) => {
+      const v = s.values[i];
+      const yTop = y(base + v);
+      const yBottom = j > 0 ? Math.max(y(base) - 2, yTop) : y(base);
+      base += v;
+      return j === visible.length - 1 ? (
+        <path key={s.name} d={barPath(x, barW, yBottom, yTop)} style={{ fill: s.color }} opacity={fade(s.name)} />
+      ) : (
+        <rect key={s.name} x={x} y={yTop} width={barW} height={yBottom - yTop} style={{ fill: s.color }} opacity={fade(s.name)} />
+      );
+    });
+  }
 
   // Extremes to direct-label (single-series charts only).
   let maxIdx = -1;
   let minIdx = -1;
-  if (labelExtremes && k === 1) {
+  if (labelExtremes && !stacked && k === 1) {
     const vals = series[0].values;
     maxIdx = vals.indexOf(Math.max(...vals));
     const minVal = Math.min(...vals);
@@ -278,17 +311,20 @@ export function ColumnChart({
             const dim = hover !== null && hover !== i;
             return (
               <g key={cat} opacity={dim ? 0.45 : 1}>
-                {series.map((s, j) => {
-                  const v = s.values[i] ?? 0;
-                  if (v === 0) return null;
-                  return (
-                    <path
-                      key={s.name}
-                      d={barPath(gx + j * (barW + 2), barW, y(0), y(v))}
-                      fill={colorForValue ? colorForValue(v) : s.color}
-                    />
-                  );
-                })}
+                {stacked
+                  ? stack(i, gx)
+                  : series.map((s, j) => {
+                      const v = s.values[i] ?? 0;
+                      if (v === 0) return null;
+                      return (
+                        <path
+                          key={s.name}
+                          d={barPath(gx + j * (barW + 2), barW, y(0), y(v))}
+                          fill={colorForValue ? colorForValue(v) : s.color}
+                          opacity={fade(s.name)}
+                        />
+                      );
+                    })}
                 {i % labelEvery === 0 && (
                   <text x={margin.left + i * band + band / 2} y={height - 8} textAnchor="middle" fontSize={11} fill={COLORS.muted}>
                     {cat}
@@ -313,7 +349,14 @@ export function ColumnChart({
                   height={plotH}
                   fill="transparent"
                   tabIndex={0}
-                  aria-label={`${cat}: ${series.map((s) => `${s.name} ${format(s.values[i] ?? 0)}`).join(", ")}`}
+                  aria-label={
+                    stacked
+                      ? `${cat}: total ${format(totals[i])}; ${series
+                          .filter((s) => (s.values[i] ?? 0) > 0)
+                          .map((s) => `${s.name} ${format(s.values[i])}`)
+                          .join(", ")}`
+                      : `${cat}: ${series.map((s) => `${s.name} ${format(s.values[i] ?? 0)}`).join(", ")}`
+                  }
                   onPointerEnter={() => setHover(i)}
                   onPointerLeave={() => setHover(null)}
                   onFocus={() => setHover(i)}
@@ -336,15 +379,26 @@ export function ColumnChart({
       {hover !== null && (
         <Tooltip
           x={margin.left + hover * band + band / 2}
-          y={y(Math.max(...series.map((s) => s.values[hover] ?? 0), 0))}
+          y={y(stacked ? totals[hover] : Math.max(...series.map((s) => s.values[hover] ?? 0), 0))}
           width={chartW}
           title={categories[hover]}
           hint={!!onSelect}
-          rows={series.map((s) => ({
-            label: s.name,
-            value: format(s.values[hover] ?? 0),
-            color: colorForValue ? colorForValue(s.values[hover] ?? 0) : s.color,
-          }))}
+          rows={
+            stacked
+              ? // Top segment first, as the column reads, then the total.
+                [
+                  ...series
+                    .filter((s) => (s.values[hover] ?? 0) > 0)
+                    .reverse()
+                    .map((s) => ({ label: s.name, value: format(s.values[hover]), color: s.color })),
+                  { label: "Total", value: format(totals[hover]) },
+                ]
+              : series.map((s) => ({
+                  label: s.name,
+                  value: format(s.values[hover] ?? 0),
+                  color: colorForValue ? colorForValue(s.values[hover] ?? 0) : s.color,
+                }))
+          }
         />
       )}
      </div>

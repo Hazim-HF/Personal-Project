@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 import { type Account, type Transaction } from "@/lib/api";
 import ExportMenu from "@/app/components/ExportMenu";
 import {
+  classifyExpense,
   displayPayee,
   isLockedSavings,
   isOwnTransfer,
@@ -16,10 +17,12 @@ import {
 import {
   AreaLineChart,
   BarList,
+  CATEGORY_COLORS,
   COLORS,
   ChartCard,
   ColumnChart,
   Legend,
+  REST_COLOR,
   formatRM,
 } from "./charts";
 import TransactionsModal, { type Drilldown } from "./TransactionsModal";
@@ -48,6 +51,22 @@ const SIZE_BINS = [
 ];
 
 type Group = { label: string; value: number; count: number; detail: string; txs: Transaction[] };
+
+// A spending category (or the grey "everything else" group) with its colour
+// and what it cost in each month of the selected range.
+type CategoryGroup = Group & { color: string; isRest: boolean; monthly: number[] };
+
+// The category you set, else one guessed from the merchant name (the same
+// guesses the budget planner uses), else "Uncategorized".
+const categoryOf = (tx: Transaction) => classifyExpense(tx).category ?? "Uncategorized";
+const isGuessedCategory = (tx: Transaction) => !tx.category && classifyExpense(tx).category !== null;
+
+// Share of a total as a short percentage: "24%", or "<1%" for a sliver.
+function shareText(value: number, total: number) {
+  if (total <= 0) return "0%";
+  const pct = (value / total) * 100;
+  return pct > 0 && pct < 1 ? "<1%" : `${pct.toFixed(0)}%`;
+}
 
 // Money entering and leaving one bank (or one bank's credit cards), per month
 // of the selected range.
@@ -114,6 +133,19 @@ export default function DashboardView({
   const [includeLocked, setIncludeLocked] = useState(false);
   const [spendView, setSpendView] = useState<"merchant" | "category" | "account">("merchant");
   const [drill, setDrill] = useState<Drilldown | null>(null);
+  // Category picked out in the category chart (hover / focus on its row).
+  const [categoryHover, setCategoryHover] = useState<string | null>(null);
+
+  // Each category keeps its colour whatever the range or toggle: the biggest
+  // categories across all your spending get one each (slot order = stack
+  // order), the rest share a grey.
+  const categorySlots = useMemo(() => {
+    const lifetime = groupSum(
+      transactions.filter((tx) => tx.type === "EXPENSE" && !isOwnTransfer(tx, ownerFirstName)),
+      categoryOf
+    ).sort((a, b) => b.value - a.value);
+    return new Map(lifetime.slice(0, CATEGORY_COLORS.length).map((g, i) => [g.label, i]));
+  }, [transactions, ownerFirstName]);
 
   const analysis = useMemo(() => {
     const included = new Set(accounts.filter((a) => includeLocked || !isLockedSavings(a)).map((a) => a.id));
@@ -191,8 +223,40 @@ export default function DashboardView({
 
     // Breakdowns.
     const byMerchant = groupSum(expenses, (tx) => merchantName(tx, ownerFirstName));
-    const byCategory = groupSum(expenses, (tx) => tx.category?.name ?? "Uncategorized");
+    const byCategory = groupSum(expenses, categoryOf);
     const byAccount = groupSum(expenses, (tx) => tx.account.name);
+
+    // Spending by category per month, gross of refunds like the other shares:
+    // the coloured categories in slot order, then the rest as one grey group.
+    const expenseTx = months.map(() => [] as Transaction[]);
+    for (const tx of expenses) expenseTx[slot(tx)].push(tx);
+    const guessedTx = expenses.filter(isGuessedCategory);
+    const guessed = { count: guessedTx.length, amount: guessedTx.reduce((s, tx) => s + Number(tx.amount), 0) };
+    const restCats = byCategory.filter((g) => !categorySlots.has(g.label));
+    const restTxs = restCats.flatMap((g) => g.txs);
+    const categoryGroups: CategoryGroup[] = [
+      ...byCategory
+        .filter((g) => categorySlots.has(g.label))
+        .sort((a, b) => categorySlots.get(a.label)! - categorySlots.get(b.label)!)
+        .map((g) => ({ ...g, color: CATEGORY_COLORS[categorySlots.get(g.label)!], isRest: false })),
+      ...(restCats.length
+        ? [
+            {
+              label: restCats.length === 1 ? restCats[0].label : `Everything else (${restCats.length})`,
+              value: restCats.reduce((s, g) => s + g.value, 0),
+              count: restTxs.length,
+              detail: restCats.map((g) => g.label).join(", "),
+              txs: restTxs,
+              color: REST_COLOR,
+              isRest: true,
+            },
+          ]
+        : []),
+    ].map((g) => {
+      const monthly = months.map(() => 0);
+      for (const tx of g.txs) monthly[slot(tx)] += Number(tx.amount);
+      return { ...g, monthly };
+    });
     const incomeBySource = groupSum(incomes, (tx) =>
       tx.category?.name === "Salary" && /kwsp|epf/i.test(tx.merchant ?? "") ? "Salary (KWSP contribution)" :
       tx.category?.name === "Salary" && /tabung haji/i.test(tx.description ?? "") ? "Salary (Tabung Haji)" :
@@ -317,16 +381,23 @@ export default function DashboardView({
         `${topMerchant.label} is your biggest spend: ${formatRM(topMerchant.value)} (${((topMerchant.value / grossSpending) * 100).toFixed(0)}% of spending) across ${topMerchant.count} transaction${topMerchant.count === 1 ? "" : "s"}.`
       );
     }
+    const topCategory = byCategory.filter((c) => c.label !== "Uncategorized").sort((a, b) => b.value - a.value)[0];
+    if (topCategory && grossSpending > 0) {
+      insights.push(
+        `${topCategory.label} is your biggest spending category: ${formatRM(topCategory.value)} (${shareText(topCategory.value, grossSpending)} of spending).`
+      );
+    }
     const smallCount = sizeCount[0] + sizeCount[1];
     if (expenses.length > 0) {
       insights.push(
         `${((smallCount / expenses.length) * 100).toFixed(0)}% of your purchases are under RM25, but they add up to only ${formatRM(sizeTotal[0] + sizeTotal[1])}. Most money leaves in a few large payments.`
       );
     }
-    const uncategorized = byCategory.find((c) => c.label === "Uncategorized");
-    if (uncategorized && grossSpending > 0 && uncategorized.value / grossSpending > 0.2) {
+    // Categories you set yourself, not the guesses the category views fill in.
+    const unset = expenses.filter((tx) => !tx.category).reduce((s, tx) => s + Number(tx.amount), 0);
+    if (grossSpending > 0 && unset / grossSpending > 0.2) {
       insights.push(
-        `${((uncategorized.value / grossSpending) * 100).toFixed(0)}% of spending is uncategorized. Categorize it on the Transactions page to sharpen the category view and budgets.`
+        `${shareText(unset, grossSpending)} of spending has no category set, so the category views guess from merchant names. Categorize it on the Transactions page to make them exact.`
       );
     }
     const busiestDay = weekday.indexOf(Math.max(...weekday));
@@ -357,6 +428,10 @@ export default function DashboardView({
       byMerchant,
       byCategory,
       byAccount,
+      categoryGroups,
+      expenseTx,
+      guessed,
+      grossSpending,
       incomeBySource,
       weekday,
       weekdayCount,
@@ -373,7 +448,7 @@ export default function DashboardView({
       insights,
       expenseCount: expenses.length,
     };
-  }, [accounts, transactions, range, includeLocked, ownerFirstName]);
+  }, [accounts, transactions, range, includeLocked, ownerFirstName, categorySlots]);
 
   const monthLabels = analysis.months.map(monthLabel);
   const rangeLabel = RANGES.find((r) => r.id === range)!.label.toLowerCase();
@@ -383,6 +458,20 @@ export default function DashboardView({
   const spendItems =
     spendView === "merchant" ? analysis.byMerchant : spendView === "category" ? analysis.byCategory : analysis.byAccount;
   const topSpend = topN(spendItems, 10);
+  // Category list: biggest first, the grey group last.
+  const categoryRanked = [...analysis.categoryGroups].sort(
+    (a, b) => Number(a.isRest) - Number(b.isRest) || b.value - a.value
+  );
+  const categoryMax = Math.max(...analysis.categoryGroups.map((g) => g.value), 0);
+  const categoryMonthSummary = (i: number) => {
+    const total = analysis.categoryGroups.reduce((s, g) => s + g.monthly[i], 0);
+    const biggest = [...analysis.categoryGroups]
+      .filter((g) => g.monthly[i] > 0)
+      .sort((a, b) => b.monthly[i] - a.monthly[i])
+      .slice(0, 3)
+      .map((g) => `${g.label} ${formatRM(g.monthly[i])}`);
+    return `${formatRM(total)} in purchases${biggest.length ? ` · biggest: ${biggest.join(", ")}` : ""}`;
+  };
 
   return (
     <>
@@ -523,6 +612,92 @@ export default function DashboardView({
               })
             }
           />
+        </ChartCard>
+
+        <ChartCard
+          className="lg:col-span-2"
+          title="Spending by category"
+          subtitle="Purchases before refunds · point at a category to pick it out by month, click for its transactions"
+          table={{
+            columns: ["Category", "Spent", "Share", "Per month", "Purchases"],
+            rows: [...analysis.byCategory]
+              .sort((a, b) => b.value - a.value)
+              .map((c) => [
+                c.label,
+                formatRM(c.value),
+                shareText(c.value, analysis.grossSpending),
+                formatRM(c.value / analysis.months.length),
+                c.count,
+              ]),
+          }}
+        >
+          {categoryRanked.length === 0 ? (
+            <p className="py-6 text-center text-sm text-slate-400">No spending in this period.</p>
+          ) : (
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:items-center">
+              {/* Ranked list; its swatches are the chart's legend. */}
+              <ul className="space-y-0.5" onMouseLeave={() => setCategoryHover(null)}>
+                {categoryRanked.map((g) => {
+                  const share = shareText(g.value, analysis.grossSpending);
+                  return (
+                    <li key={g.label}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDrill({
+                            title: `Spending: ${g.label}`,
+                            subtitle: `${formatRM(g.value)} across ${g.count} purchase${g.count === 1 ? "" : "s"} · ${share} of spending · ${rangeLabel}${g.isRest && g.detail ? ` · ${g.detail}` : ""}`,
+                            transactions: g.txs,
+                          })
+                        }
+                        onMouseEnter={() => setCategoryHover(g.label)}
+                        onFocus={() => setCategoryHover(g.label)}
+                        onBlur={() => setCategoryHover(null)}
+                        aria-label={`${g.label}: ${formatRM(g.value)}, ${share} of spending. Show transactions`}
+                        title={g.isRest ? g.detail : undefined}
+                        className="block w-full rounded-lg px-2 py-1.5 text-left outline-none hover:bg-white/5 focus-visible:ring-1 focus-visible:ring-cyan-400"
+                      >
+                        <span className="flex items-center gap-2 text-sm">
+                          <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: g.color }} />
+                          <span className="min-w-0 flex-1 truncate text-slate-200">{g.label}</span>
+                          <span className="shrink-0 font-medium tabular-nums text-white">{formatRM(g.value)}</span>
+                          <span className="w-9 shrink-0 text-right text-xs tabular-nums text-slate-400">{share}</span>
+                        </span>
+                        <span className="ml-[1.125rem] mt-1 block h-1.5 overflow-hidden rounded-full bg-white/5">
+                          <span
+                            className="block h-full rounded-full"
+                            style={{
+                              width: `${categoryMax > 0 ? Math.max((g.value / categoryMax) * 100, 1) : 0}%`,
+                              background: g.color,
+                            }}
+                          />
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              <ColumnChart
+                categories={monthLabels}
+                series={analysis.categoryGroups.map((g) => ({ name: g.label, color: g.color, values: g.monthly }))}
+                stacked
+                highlight={categoryHover}
+                height={300}
+                onSelect={(i) =>
+                  setDrill({
+                    title: `Spending by category in ${monthLabel(analysis.months[i])}`,
+                    subtitle: categoryMonthSummary(i),
+                    transactions: analysis.expenseTx[i],
+                  })
+                }
+              />
+            </div>
+          )}
+          {analysis.guessed.count > 0 && (
+            <p className="mt-4 text-xs text-slate-500">
+              {`${analysis.guessed.count.toLocaleString()} of ${analysis.expenseCount.toLocaleString()} purchases (${formatRM(analysis.guessed.amount)}, ${shareText(analysis.guessed.amount, analysis.grossSpending)} of spending) have no category set, so their category is guessed from the merchant name. Set categories on the Transactions page to correct them.`}
+            </p>
+          )}
         </ChartCard>
 
         <ChartCard
