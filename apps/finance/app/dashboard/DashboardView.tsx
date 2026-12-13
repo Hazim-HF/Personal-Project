@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { type Account, type Budget, type Transaction } from "@/lib/api";
+import { type Account, type Budget, type SavingsGoal, type Transaction } from "@/lib/api";
 import ExportMenu from "@/app/components/ExportMenu";
 import {
   classifyExpense,
@@ -123,12 +123,17 @@ export default function DashboardView({
   accounts,
   transactions,
   budgets = [],
+  goals = null,
+  onGoalsChange,
   ownerName = "",
 }: {
   accounts: Account[];
   transactions: Transaction[];
   // Standing monthly budgets, for the month view.
   budgets?: Budget[];
+  // Savings goals for the month view; null when they couldn't be loaded.
+  goals?: SavingsGoal[] | null;
+  onGoalsChange?: (goals: SavingsGoal[]) => void;
   // Used to spot transfers to your own accounts among payees.
   ownerName?: string;
 }) {
@@ -516,6 +521,8 @@ export default function DashboardView({
           accounts={accounts}
           transactions={transactions}
           budgets={budgets}
+          goals={goals}
+          onGoalsChange={onGoalsChange}
           ownerFirstName={ownerFirstName}
           onDrill={setDrill}
         />

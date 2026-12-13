@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
-import { type Account, type Budget, type Transaction } from "@/lib/api";
+import { type Account, type Budget, type SavingsGoal, type Transaction } from "@/lib/api";
 import {
   classifyExpense,
   displayPayee,
@@ -13,6 +13,8 @@ import {
   monthKey,
 } from "@/lib/finance";
 import { COLORS, ChartCard, ColumnChart, formatRM } from "./charts";
+import { Bar, Empty, Panel, keyOf, monthName, shiftMonth } from "./monthParts";
+import SavingsGoals from "./SavingsGoals";
 import { type Drilldown } from "./TransactionsModal";
 
 // One month at a glance, budget-planner style: headline tiles, progress cards,
@@ -28,17 +30,6 @@ const LOAN_BACK = /loan repayment from ([^)]+)\)/i;
 
 const categoryOf = (tx: Transaction) => classifyExpense(tx).category ?? "Uncategorized";
 const sum = (txs: Transaction[]) => txs.reduce((s, tx) => s + Number(tx.amount), 0);
-const keyOf = (tx: Transaction) => monthKey(new Date(tx.date));
-
-function shiftMonth(key: string, delta: number) {
-  const [y, m] = key.split("-").map(Number);
-  return monthKey(new Date(y, m - 1 + delta, 1));
-}
-
-function monthName(key: string, style: "long" | "short" = "long") {
-  const [y, m] = key.split("-").map(Number);
-  return new Date(y, m - 1, 1).toLocaleDateString("en-MY", { month: style, year: "numeric" });
-}
 
 function ordinal(n: number) {
   const s = n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th";
@@ -69,12 +60,17 @@ export default function MonthView({
   accounts,
   transactions,
   budgets,
+  goals,
+  onGoalsChange,
   ownerFirstName,
   onDrill,
 }: {
   accounts: Account[];
   transactions: Transaction[];
   budgets: Budget[];
+  // null = goals couldn't be loaded.
+  goals: SavingsGoal[] | null;
+  onGoalsChange?: (goals: SavingsGoal[]) => void;
   ownerFirstName: string;
   onDrill: (drill: Drilldown) => void;
 }) {
@@ -487,10 +483,10 @@ export default function MonthView({
               <tfoot className="border-t border-white/10 text-sm font-semibold">
                 <tr>
                   <td className="py-2">Total</td>
-                  <td className="hidden py-2 text-right tabular-nums text-slate-300 sm:table-cell">
+                  <td className="hidden whitespace-nowrap py-2 pl-3 text-right tabular-nums text-slate-300 sm:table-cell">
                     {formatRM(m.categories.reduce((s, c) => s + (c.target ?? 0), 0))}
                   </td>
-                  <td className="py-2 text-right tabular-nums">{formatRM(m.categories.reduce((s, c) => s + c.spent, 0))}</td>
+                  <td className="whitespace-nowrap py-2 pl-3 text-right tabular-nums">{formatRM(m.categories.reduce((s, c) => s + c.spent, 0))}</td>
                   <td className="py-2" />
                 </tr>
               </tfoot>
@@ -534,8 +530,8 @@ export default function MonthView({
               <tfoot className="border-t border-white/10 font-semibold">
                 <tr>
                   <td className="py-2">Total</td>
-                  <td className="py-2 text-right tabular-nums text-slate-300">{m.usualIncome !== null ? formatRM(m.usualIncome) : "—"}</td>
-                  <td className="py-2 text-right tabular-nums">{formatRM(m.income)}</td>
+                  <td className="whitespace-nowrap py-2 pl-3 text-right tabular-nums text-slate-300">{m.usualIncome !== null ? formatRM(m.usualIncome) : "—"}</td>
+                  <td className="whitespace-nowrap py-2 pl-3 text-right tabular-nums">{formatRM(m.income)}</td>
                 </tr>
               </tfoot>
             </table>
@@ -663,6 +659,15 @@ export default function MonthView({
             </table>
           )}
         </Panel>
+
+        <SavingsGoals
+          month={month}
+          accounts={accounts}
+          transactions={transactions}
+          goals={goals}
+          onGoalsChange={onGoalsChange}
+          onDrill={onDrill}
+        />
       </div>
     </div>
   );
@@ -744,28 +749,6 @@ function SummaryCard({
   );
 }
 
-// Progress against a target; past it the overflow shows in red when going over is bad.
-function Bar({ value, max, overIsBad = false, thick = false }: { value: number; max: number; overIsBad?: boolean; thick?: boolean }) {
-  if (!(max > 0)) return null;
-  const pct = Math.min((value / max) * 100, 100);
-  const over = value > max;
-  return (
-    <span
-      role="progressbar"
-      aria-valuemin={0}
-      aria-valuemax={Math.round(max)}
-      aria-valuenow={Math.round(value)}
-      aria-label={`${Math.round((value / max) * 100)}% of ${formatRM(max)}`}
-      className={`mt-1 block overflow-hidden rounded-full bg-white/10 ${thick ? "h-2" : "h-1.5"}`}
-    >
-      <span
-        className="block h-full rounded-full"
-        style={{ width: `${Math.max(pct, value > 0 ? 2 : 0)}%`, background: over && overIsBad ? COLORS.negative : COLORS.series1 }}
-      />
-    </span>
-  );
-}
-
 function Check({ done }: { done: boolean }) {
   return (
     <span
@@ -780,16 +763,6 @@ function Check({ done }: { done: boolean }) {
         </svg>
       )}
     </span>
-  );
-}
-
-function Panel({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
-  return (
-    <section className="min-w-0 rounded-[2rem] border border-white/10 bg-white/5 p-4 sm:p-6">
-      <h2 className="font-semibold text-white">{title}</h2>
-      {subtitle && <p className="mt-0.5 text-sm text-slate-400">{subtitle}</p>}
-      <div className="mt-4">{children}</div>
-    </section>
   );
 }
 
@@ -812,8 +785,4 @@ function ClickRow({ label, onClick, children }: { label: string; onClick?: () =>
       {children}
     </tr>
   );
-}
-
-function Empty({ children }: { children: ReactNode }) {
-  return <p className="py-4 text-center text-sm text-slate-400">{children}</p>;
 }

@@ -15,6 +15,7 @@ const accountRoutes = require("./routes/accountRoutes");
 const categoryRoutes = require("./routes/categoryRoutes");
 const transactionRoutes = require("./routes/transactionRoutes");
 const budgetRoutes = require("./routes/budgetRoutes");
+const goalRoutes = require("./routes/goalRoutes");
 const paperRoutes = require("./routes/paperRoutes");
 const weddingRoutes = require("./routes/weddingRoutes");
 const ekadRoutes = require("./routes/ekadRoutes");
@@ -267,6 +268,7 @@ app.use("/api/accounts", authMiddleware, accountRoutes);
 app.use("/api/categories", authMiddleware, categoryRoutes);
 app.use("/api/transactions", authMiddleware, transactionRoutes);
 app.use("/api/budgets", authMiddleware, budgetRoutes);
+app.use("/api/goals", authMiddleware, goalRoutes);
 app.use("/api/paper", authMiddleware, paperRoutes);
 app.use("/api/wedding", authMiddleware, weddingRoutes);
 // Public e-kad pages and guest RSVPs/wishes - no login.

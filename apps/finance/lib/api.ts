@@ -193,6 +193,44 @@ export type BudgetMonth = {
   totals: { spent: number; income: number };
 };
 
+// A savings goal. With an account, its progress is that account's balance;
+// without one, currentAmount is what you've put aside, updated by hand.
+export type SavingsGoal = {
+  id: string;
+  name: string;
+  targetAmount: number;
+  currentAmount: number;
+  // Last day of the target month, or null for no deadline.
+  targetDate: string | null;
+  status: "ACTIVE" | "COMPLETED" | "ARCHIVED";
+  account: { id: string; name: string; type: AccountType } | null;
+};
+
+export type SavingsGoalInput = {
+  name: string;
+  targetAmount: number;
+  currentAmount?: number;
+  // "YYYY-MM", or null for no deadline.
+  targetDate: string | null;
+  accountId: string | null;
+};
+
+export function getGoals() {
+  return apiFetch<{ goals: SavingsGoal[] }>("/api/goals");
+}
+
+export function createGoal(input: SavingsGoalInput) {
+  return apiFetch<{ goal: SavingsGoal }>("/api/goals", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function updateGoal(id: string, input: Partial<SavingsGoalInput>) {
+  return apiFetch<{ goal: SavingsGoal }>(`/api/goals/${id}`, { method: "PATCH", body: JSON.stringify(input) });
+}
+
+export function deleteGoal(id: string) {
+  return apiFetch<{ message: string }>(`/api/goals/${id}`, { method: "DELETE" });
+}
+
 export function getBudgets(month: string) {
   return apiFetch<BudgetMonth>(`/api/budgets?month=${encodeURIComponent(month)}`);
 }
