@@ -49,6 +49,20 @@ const SIZE_BINS = [
 
 type Group = { label: string; value: number; count: number; detail: string; txs: Transaction[] };
 
+// Money entering and leaving one bank (or one bank's credit cards), per month
+// of the selected range.
+type BankFlow = {
+  bank: string;
+  // The institution, so a bank's credit card panel sits next to the bank's.
+  group: string;
+  isCard: boolean;
+  moneyIn: number[];
+  moneyOut: number[];
+  txs: Transaction[][];
+  totalIn: number;
+  totalOut: number;
+};
+
 // Keeps the top n-1 groups and folds the rest into "Other (k)", which keeps
 // the folded transactions so it can still be drilled into.
 function topN(items: Group[], n: number): Group[] {
@@ -208,6 +222,73 @@ export default function DashboardView({
 
     const largest = [...expenses].sort((a, b) => Number(b.amount) - Number(a.amount)).slice(0, 8);
 
+    // Money in / out of each bank per month. Everything that crossed the bank's
+    // edge counts: income, spending, and transfers to or from another bank.
+    // Moves between two accounts at the same bank (e.g. AEON pots) cancel out,
+    // so they're left out. A bank's credit cards get their own panel, so card
+    // spending and the card payments from that bank's savings both show. Every
+    // bank and e-wallet (Touch 'n Go) is shown, KWSP and Tabung Haji included,
+    // whatever the "Include KWSP
+    // & Tabung Haji" toggle says: this chart is for keeping an eye on each
+    // bank, not for cash-flow totals.
+    const panelOf = new Map(
+      accounts.map((a) => {
+        const group = a.institution?.trim() || a.name;
+        const isCard = a.type === "CREDIT_CARD";
+        return [a.id, { bank: isCard ? `${group} credit card` : group, group, isCard }];
+      })
+    );
+    const bankOf = new Map([...panelOf].map(([id, p]) => [id, p.bank]));
+    const moves: { bank: string; dir: "in" | "out"; i: number; tx: Transaction }[] = [];
+    for (const tx of transactions) {
+      const i = monthIndex.get(monthKey(new Date(tx.date)));
+      if (i === undefined) continue;
+      const from = bankOf.get(tx.account.id) ?? tx.account.name;
+      if (tx.type === "TRANSFER") {
+        if (!tx.transferAccount) continue;
+        const to = bankOf.get(tx.transferAccount.id) ?? tx.transferAccount.name;
+        if (from === to) continue;
+        moves.push({ bank: from, dir: "out", i, tx }, { bank: to, dir: "in", i, tx });
+      } else {
+        moves.push({ bank: from, dir: tx.type === "INCOME" ? "in" : "out", i, tx });
+      }
+    }
+    const panelByBank = new Map([...panelOf.values()].map((p) => [p.bank, p]));
+    const flowMap = new Map<string, BankFlow>();
+    for (const { bank, dir, i, tx } of moves) {
+      const flow = flowMap.get(bank) ?? {
+        bank,
+        group: panelByBank.get(bank)?.group ?? bank,
+        isCard: panelByBank.get(bank)?.isCard ?? false,
+        moneyIn: months.map(() => 0),
+        moneyOut: months.map(() => 0),
+        txs: months.map(() => [] as Transaction[]),
+        totalIn: 0,
+        totalOut: 0,
+      };
+      flowMap.set(bank, flow);
+      const amount = Number(tx.amount);
+      if (dir === "in") {
+        flow.moneyIn[i] += amount;
+        flow.totalIn += amount;
+      } else {
+        flow.moneyOut[i] += amount;
+        flow.totalOut += amount;
+      }
+      flow.txs[i].push(tx);
+    }
+    // Busiest institution first, each bank's own panel before its credit card.
+    const groupVolume = new Map<string, number>();
+    for (const f of flowMap.values()) {
+      groupVolume.set(f.group, (groupVolume.get(f.group) ?? 0) + f.totalIn + f.totalOut);
+    }
+    const bankFlows = [...flowMap.values()].sort(
+      (a, b) =>
+        (groupVolume.get(b.group) ?? 0) - (groupVolume.get(a.group) ?? 0) ||
+        a.group.localeCompare(b.group) ||
+        Number(a.isCard) - Number(b.isCard)
+    );
+
     const holdings = accounts
       .filter((a) => included.has(a.id) && Number(a.balance) > 0)
       .map((a) => ({
@@ -286,6 +367,7 @@ export default function DashboardView({
       cashFlowTx,
       monthTx,
       largest,
+      bankFlows,
       holdings,
       owed,
       insights,
@@ -441,6 +523,62 @@ export default function DashboardView({
               })
             }
           />
+        </ChartCard>
+
+        <ChartCard
+          className="lg:col-span-2"
+          title="Money in & out by bank"
+          subtitle="Every bank, credit card and e-wallet, KWSP and Tabung Haji included · each on its own scale · card payments and transfers count, moves between accounts in one panel don't"
+          legend={
+            <Legend
+              items={[
+                { label: "Money in", color: COLORS.series1 },
+                { label: "Money out", color: COLORS.series2 },
+              ]}
+            />
+          }
+          table={{
+            columns: ["Bank", "Month", "Money in", "Money out", "Net"],
+            rows: analysis.bankFlows.flatMap((f) =>
+              analysis.months.flatMap((m, i) =>
+                f.txs[i].length
+                  ? [[f.bank, monthLabel(m), formatRM(f.moneyIn[i]), formatRM(f.moneyOut[i]), formatRM(f.moneyIn[i] - f.moneyOut[i])]]
+                  : []
+              )
+            ),
+          }}
+        >
+          {analysis.bankFlows.length === 0 ? (
+            <p className="py-6 text-center text-sm text-slate-400">Nothing in this period.</p>
+          ) : (
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-6 md:grid-cols-2">
+              {analysis.bankFlows.map((flow) => (
+                <div key={flow.bank} className="min-w-0">
+                  <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3">
+                    <h3 className="text-sm font-medium text-white">{flow.bank}</h3>
+                    <p className="text-xs tabular-nums text-slate-400">
+                      In {formatRM(flow.totalIn)} · Out {formatRM(flow.totalOut)}
+                    </p>
+                  </div>
+                  <ColumnChart
+                    categories={monthLabels}
+                    series={[
+                      { name: "Money in", color: COLORS.series1, values: flow.moneyIn },
+                      { name: "Money out", color: COLORS.series2, values: flow.moneyOut },
+                    ]}
+                    height={190}
+                    onSelect={(i) =>
+                      setDrill({
+                        title: `${flow.bank} in ${monthLabel(analysis.months[i])}`,
+                        subtitle: `Money in ${formatRM(flow.moneyIn[i])} · money out ${formatRM(flow.moneyOut[i])} · moves within ${flow.bank} left out`,
+                        transactions: flow.txs[i],
+                      })
+                    }
+                  />
+                </div>
+              ))}
+            </div>
+          )}
         </ChartCard>
 
         <ChartCard
