@@ -1,3 +1,5 @@
+import KnowledgeSection from "@/app/components/KnowledgeSection";
+
 export default function HomePage() {
   const stats = [
     { label: "Focus", value: "Business Intelligence", change: "Data-driven decisions" },
@@ -90,6 +92,7 @@ export default function HomePage() {
               <a href="#work" className="transition hover:text-white">Work</a>
               <a href="#apps" className="transition hover:text-white">Apps</a>
               <a href="#skills" className="transition hover:text-white">Skills</a>
+              <a href="#knowledge" className="transition hover:text-white">Knowledge</a>
             </nav>
 
             <a
@@ -101,8 +104,8 @@ export default function HomePage() {
           </header>
 
           {/* Phones: the header links are hidden, so offer the sections as chips. */}
-          <nav className="mt-3 flex justify-center gap-2 md:hidden" aria-label="Sections">
-            {["About", "Work", "Apps", "Skills"].map((label) => (
+          <nav className="mt-3 flex flex-wrap justify-center gap-2 md:hidden" aria-label="Sections">
+            {["About", "Work", "Apps", "Skills", "Knowledge"].map((label) => (
               <a
                 key={label}
                 href={`#${label.toLowerCase()}`}
@@ -301,6 +304,8 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      <KnowledgeSection />
 
       <section id="contact" className="mx-auto max-w-7xl px-6 pb-20 lg:px-8">
         <div className="rounded-[2rem] border border-white/10 bg-gradient-to-r from-white/8 to-white/5 p-8 backdrop-blur-xl lg:p-12">
