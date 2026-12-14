@@ -10,6 +10,9 @@
 
 :root {
   color-scheme: dark;
+  /* The weight chart's line: an amber dark enough to sit in the chart
+     lightness band on each surface (checked with the dataviz validator). */
+  --chart-line: #e17100;
 }
 
 /*
@@ -20,6 +23,7 @@
  */
 :root[data-theme="light"] {
   color-scheme: light;
+  --chart-line: #bb4d00;
 
   --color-white: oklch(12.9% 0.042 264.695);
   --color-slate-50: oklch(12.9% 0.042 264.695);

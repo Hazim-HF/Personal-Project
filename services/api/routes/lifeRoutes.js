@@ -32,4 +32,12 @@ router.post("/notes", life.createNote);
 router.patch("/notes/:id", life.updateNote);
 router.delete("/notes/:id", life.deleteNote);
 
+router.put("/health", life.setHealthProfile);
+router.put("/weights", life.saveWeight);
+router.delete("/weights/:id", life.deleteWeight);
+
+router.post("/fitness-tests", life.createFitnessTest);
+router.patch("/fitness-tests/:id", life.updateFitnessTest);
+router.delete("/fitness-tests/:id", life.deleteFitnessTest);
+
 module.exports = router;

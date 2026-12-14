@@ -100,6 +100,22 @@ function optionalMoney(body, key, data) {
   return null;
 }
 
+// A number in [min, max] rounded to `places`, or null when empty.
+function optionalNumber(body, key, data, { min, max, places, integer = false }) {
+  if (body[key] === undefined) return null;
+  if (body[key] === null || body[key] === "") {
+    data[key] = null;
+    return null;
+  }
+  const n = Number(body[key]);
+  if (!Number.isFinite(n) || n < min || n > max || (integer && !Number.isInteger(n))) {
+    return `${key} must be ${integer ? "a whole number" : "a number"} from ${min} to ${max}`;
+  }
+  const f = 10 ** places;
+  data[key] = Math.round(n * f) / f;
+  return null;
+}
+
 // Runs readers in order and stops at the first error.
 function read(...checks) {
   for (const check of checks) {
@@ -177,6 +193,23 @@ const serializeNote = (n) => ({
   updatedAt: n.updatedAt,
 });
 
+const serializeProfile = (p) => ({
+  targetWeight: toMoney(p?.targetWeight),
+  heightCm: toMoney(p?.heightCm),
+  birthDate: toDay(p?.birthDate ?? null),
+});
+
+const serializeWeight = (w) => ({ id: w.id, day: toDay(w.day), weight: Number(w.weight), notes: w.notes });
+
+const serializeTest = (t) => ({
+  id: t.id,
+  day: toDay(t.day),
+  pushUps: t.pushUps,
+  sitUps: t.sitUps,
+  runSeconds: t.runSeconds,
+  notes: t.notes,
+});
+
 const BY_SORT = [{ sortOrder: "asc" }, { createdAt: "asc" }];
 const HABITS = { habits: { orderBy: BY_SORT } };
 
@@ -201,7 +234,7 @@ const ownHabit = (res, id, userId) => findOwned(res, "lifeHabit", id, { target: 
 
 async function getLife(req, res) {
   const userId = req.user.id;
-  const [targets, checkins, weekNotes, doas, wishes, bucket, notes] = await Promise.all([
+  const [targets, checkins, weekNotes, doas, wishes, bucket, notes, profile, weights, tests] = await Promise.all([
     prisma.lifeTarget.findMany({ where: { userId }, include: HABITS, orderBy: BY_SORT }),
     prisma.lifeCheckin.findMany({
       where: { habit: { target: { userId } } },
@@ -216,6 +249,9 @@ async function getLife(req, res) {
     prisma.lifeWish.findMany({ where: { userId }, orderBy: BY_SORT }),
     prisma.lifeBucketItem.findMany({ where: { userId }, orderBy: BY_SORT }),
     prisma.lifeNote.findMany({ where: { userId }, orderBy: BY_SORT }),
+    prisma.lifeHealthProfile.findUnique({ where: { userId } }),
+    prisma.lifeWeight.findMany({ where: { userId }, orderBy: { day: "asc" } }),
+    prisma.lifeFitnessTest.findMany({ where: { userId }, orderBy: [{ day: "asc" }, { createdAt: "asc" }] }),
   ]);
   res.json({
     targets: targets.map(serializeTarget),
@@ -225,6 +261,11 @@ async function getLife(req, res) {
     wishes: wishes.map(serializeWish),
     bucket: bucket.map(serializeBucketItem),
     notes: notes.map(serializeNote),
+    health: {
+      profile: serializeProfile(profile),
+      weights: weights.map(serializeWeight),
+      tests: tests.map(serializeTest),
+    },
   });
 }
 
@@ -368,14 +409,13 @@ async function setWeekNote(req, res) {
 // ---------------------------------------------------------------------------
 // Doa, wishlist, bucket list and notes: plain lists, one row per item.
 
-function list({ model, key, label, fields, serialize }) {
+function list({ model, key, label, fields, serialize, sorted = true }) {
   return {
     async create(req, res) {
       const { data, error } = fields(req.body, false);
       if (error) return res.status(400).json({ message: error });
-      const row = await prisma[model].create({
-        data: { ...data, userId: req.user.id, sortOrder: await nextSortOrder(model, { userId: req.user.id }) },
-      });
+      const order = sorted ? { sortOrder: await nextSortOrder(model, { userId: req.user.id }) } : {};
+      const row = await prisma[model].create({ data: { ...data, userId: req.user.id, ...order } });
       res.status(201).json({ [key]: serialize(row) });
     },
     async update(req, res) {
@@ -480,6 +520,77 @@ const notes = list({
   },
 });
 
+// ---------------------------------------------------------------------------
+// Health: target weight and the rest of the profile, weigh-ins, fitness tests
+
+async function setHealthProfile(req, res) {
+  const data = {};
+  const error = read(
+    () => optionalNumber(req.body, "targetWeight", data, { min: 20, max: 300, places: 1 }),
+    () => optionalNumber(req.body, "heightCm", data, { min: 50, max: 250, places: 1 }),
+    () => optionalDay(req.body, "birthDate", data)
+  );
+  if (error) return res.status(400).json({ message: error });
+  const profile = await prisma.lifeHealthProfile.upsert({
+    where: { userId: req.user.id },
+    create: { ...data, userId: req.user.id },
+    update: data,
+  });
+  res.json({ profile: serializeProfile(profile) });
+}
+
+// One weigh-in per day: saving a day that already has one replaces it.
+async function saveWeight(req, res) {
+  const data = {};
+  const error = read(
+    () => (dayOrNull(req.body.day) ? null : "day must be a date (YYYY-MM-DD)"),
+    () => optionalNumber(req.body, "weight", data, { min: 20, max: 300, places: 2 }),
+    () => (data.weight == null ? "weight is required" : null),
+    () => optionalText(req.body, "notes", 500, data)
+  );
+  if (error) return res.status(400).json({ message: error });
+  const day = dayOrNull(req.body.day);
+  const weight = await prisma.lifeWeight.upsert({
+    where: { userId_day: { userId: req.user.id, day } },
+    create: { ...data, day, userId: req.user.id },
+    update: data,
+  });
+  res.json({ weight: serializeWeight(weight) });
+}
+
+async function deleteWeight(req, res) {
+  const existing = await findOwned(res, "lifeWeight", req.params.id, { userId: req.user.id }, "Weigh-in");
+  if (!existing) return;
+  await prisma.lifeWeight.delete({ where: { id: existing.id } });
+  res.json({ message: "Weigh-in deleted" });
+}
+
+const tests = list({
+  model: "lifeFitnessTest",
+  key: "test",
+  label: "Fitness test",
+  serialize: serializeTest,
+  sorted: false,
+  fields(body, partial) {
+    const data = {};
+    const error = read(
+      () => optionalDay(body, "day", data),
+      () => (!partial && !data.day ? "day is required" : null),
+      () => (partial && body.day !== undefined && !data.day ? "day is required" : null),
+      () => optionalNumber(body, "pushUps", data, { min: 0, max: 500, places: 0, integer: true }),
+      () => optionalNumber(body, "sitUps", data, { min: 0, max: 500, places: 0, integer: true }),
+      // 2.4 km in seconds: 5 to 60 minutes.
+      () => optionalNumber(body, "runSeconds", data, { min: 300, max: 3600, places: 0, integer: true }),
+      () => optionalText(body, "notes", 1000, data),
+      () =>
+        !partial && data.pushUps == null && data.sitUps == null && data.runSeconds == null
+          ? "add at least one result"
+          : null
+    );
+    return error ? { error } : { data };
+  },
+});
+
 module.exports = {
   getLife,
   createTarget,
@@ -502,4 +613,10 @@ module.exports = {
   createNote: notes.create,
   updateNote: notes.update,
   deleteNote: notes.remove,
+  setHealthProfile,
+  saveWeight,
+  deleteWeight,
+  createFitnessTest: tests.create,
+  updateFitnessTest: tests.update,
+  deleteFitnessTest: tests.remove,
 };

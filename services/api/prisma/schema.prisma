@@ -60,6 +60,9 @@ model User {
   lifeWishes            LifeWish[]
   lifeBucketItems       LifeBucketItem[]
   lifeNotes             LifeNote[]
+  lifeHealth            LifeHealthProfile?
+  lifeWeights           LifeWeight[]
+  lifeFitnessTests      LifeFitnessTest[]
 
   @@map("users")
 }
@@ -987,4 +990,50 @@ model LifeNote {
 
   @@index([userId])
   @@map("life_notes")
+}
+
+// Health: one profile per user (target weight, height for BMI, birth date
+// for the fitness test's age group), a weigh-in per day, and fitness tests.
+model LifeHealthProfile {
+  userId       String    @id @db.Uuid
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  targetWeight Decimal?  @db.Decimal(5, 1)
+  heightCm     Decimal?  @db.Decimal(4, 1)
+  birthDate    DateTime? @db.Date
+  updatedAt    DateTime  @updatedAt
+
+  @@map("life_health_profiles")
+}
+
+// Body weight in kg on one day; a second weigh-in that day replaces the first.
+model LifeWeight {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  day       DateTime @db.Date
+  weight    Decimal  @db.Decimal(5, 2)
+  notes     String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, day])
+  @@map("life_weights")
+}
+
+// One go at the fitness test: push-ups, sit-ups and a 2.4 km run. Any of
+// the three can be left out.
+model LifeFitnessTest {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  day        DateTime @db.Date
+  pushUps    Int?
+  sitUps     Int?
+  runSeconds Int?
+  notes      String   @default("")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([userId])
+  @@map("life_fitness_tests")
 }

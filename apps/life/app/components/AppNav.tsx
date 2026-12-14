@@ -7,6 +7,7 @@ import { logout } from "@/lib/api";
 const NAV_LINKS = [
   { href: "/dashboard", label: "Today" },
   { href: "/targets", label: "Targets" },
+  { href: "/health", label: "Health" },
   { href: "/doa", label: "Doa" },
   { href: "/wishlist", label: "Wishlist" },
   { href: "/bucket-list", label: "Bucket list" },

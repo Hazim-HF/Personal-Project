@@ -5,11 +5,14 @@ a wishlist, a bucket list and free notes, behind the same login as the other
 apps. Everything is stored by the API (`/api/life`, tables `life_*`), never in
 this repo.
 
-- **Today**: tick off today's habits, a doa for the day, hajat, wishlist and
-  bucket list at a glance, and pinned notes.
+- **Today**: tick off today's habits, a doa for the day, weight against the
+  target, hajat, wishlist and bucket list at a glance, and pinned notes.
 - **Targets**: a target with a start and end date and a system of daily habits.
   Each target has a week-by-week tick grid, a note per week, a weekly log
   (days kept out of 7) and free notes for reviews.
+- **Health**: weigh-ins against a target weight (chart, change, BMI with
+  Malaysian cut-offs), and fitness tests (push-ups, sit-ups, 2.4 km run)
+  against the standards table for your age group, kept in `lib/fitness.ts`.
 - **Doa**: Arabic, rumi, maksud and rujukan, by category, with favourites.
   **Hajat**: what I'm asking for, and the date each one was granted.
 - **Wishlist**: price, priority and status; once bought, when, what it cost and

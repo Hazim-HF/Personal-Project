@@ -6,6 +6,7 @@ import type { Target } from "@/lib/api";
 import { useLife, type Life } from "@/app/components/useLife";
 import { Card, Chip, Loading, PageShell, ProgressBar, TickMark } from "@/app/components/ui";
 import DoaCard from "@/app/doa/DoaCard";
+import { formatKg, targetProgress, toGoLabel } from "@/lib/health";
 import {
   BUCKET_CATEGORIES,
   PRIORITIES,
@@ -121,6 +122,8 @@ export default function TodayPage() {
               <p className="mt-4 text-sm text-slate-400">Add the doa you want to keep close. One shows here each day.</p>
             </Card>
           )}
+
+          <WeightCard life={life} today={today} />
 
           <Card>
             <CardHead title="Hajat" href="/doa/hajat" link="Open" />
@@ -256,6 +259,42 @@ function TodayTarget({ life, target, checks, today }: { life: Life; target: Targ
             );
           })}
         </ul>
+      )}
+    </Card>
+  );
+}
+
+function WeightCard({ life, today }: { life: Life; today: string }) {
+  const { weights, profile } = life.data!.health;
+  const target = profile.targetWeight;
+  const latest = weights[weights.length - 1] ?? null;
+  const first = weights[0] ?? null;
+  const progress = target !== null ? targetProgress(weights, target) : null;
+  const weighedToday = latest?.day === today;
+
+  return (
+    <Card>
+      <CardHead title="Weight" href="/health" link={weighedToday ? "Open" : "Log today"} />
+      {!latest ? (
+        <p className="mt-4 text-sm text-slate-400">
+          {target !== null ? `Target ${formatKg(target)}. ` : ""}Log your first weigh-in to start tracking.
+        </p>
+      ) : (
+        <>
+          <div className="mt-3 flex items-baseline justify-between gap-3">
+            <p className="text-3xl font-semibold tabular-nums">{formatKg(latest.weight)}</p>
+            {target !== null && <p className="text-sm text-slate-300">{toGoLabel(latest.weight, target)}</p>}
+          </div>
+          <p className="mt-1 text-xs text-slate-400">
+            Weighed {latest.day === today ? "today" : formatDay(latest.day)}
+            {target !== null ? ` · target ${formatKg(target)}` : ""}
+          </p>
+          {target !== null && progress !== null && first && first.weight !== target && (
+            <div className="mt-3">
+              <ProgressBar value={progress} label="Progress to target weight" />
+            </div>
+          )}
+        </>
       )}
     </Card>
   );

@@ -3,7 +3,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import * as api from "@/lib/api";
-import type { BucketInput, DoaInput, LifeData, NoteInput, Target, TargetInput, WishInput } from "@/lib/api";
+import type {
+  BucketInput,
+  DoaInput,
+  FitnessTestInput,
+  HealthProfile,
+  LifeData,
+  NoteInput,
+  Target,
+  TargetInput,
+  WishInput,
+} from "@/lib/api";
 import { checkKey } from "@/lib/life";
 
 // Loads everything once per page and keeps it in step with each change.
@@ -245,6 +255,58 @@ export function useLife() {
         patch((d) => ({ ...d, notes: d.notes.filter((x) => x.id !== id) }));
         return true;
       }, "Couldn't delete the note"),
+
+    // Health
+
+    saveHealthProfile: (input: Partial<HealthProfile>) =>
+      run(async () => {
+        const { profile } = await api.setHealthProfile(input);
+        patch((d) => ({ ...d, health: { ...d.health, profile } }));
+        return profile;
+      }, "Couldn't save your health details"),
+
+    // One weigh-in per day: saving a day that has one replaces it.
+    saveWeight: (day: string, weight: number, notes = "") =>
+      run(async () => {
+        const saved = await api.saveWeight({ day, weight, notes });
+        patch((d) => ({
+          ...d,
+          health: {
+            ...d.health,
+            weights: [...d.health.weights.filter((w) => w.day !== saved.weight.day), saved.weight].sort((a, b) =>
+              a.day.localeCompare(b.day)
+            ),
+          },
+        }));
+        return saved.weight;
+      }, "Couldn't save the weigh-in"),
+
+    removeWeight: (id: string) =>
+      run(async () => {
+        await api.deleteWeight(id);
+        patch((d) => ({ ...d, health: { ...d.health, weights: d.health.weights.filter((w) => w.id !== id) } }));
+        return true;
+      }, "Couldn't delete the weigh-in"),
+
+    saveFitnessTest: (id: string | null, input: FitnessTestInput) =>
+      run(async () => {
+        const { test } = id ? await api.updateFitnessTest(id, input) : await api.createFitnessTest(input);
+        patch((d) => ({
+          ...d,
+          health: {
+            ...d.health,
+            tests: [...d.health.tests.filter((t) => t.id !== test.id), test].sort((a, b) => a.day.localeCompare(b.day)),
+          },
+        }));
+        return test;
+      }, "Couldn't save the fitness test"),
+
+    removeFitnessTest: (id: string) =>
+      run(async () => {
+        await api.deleteFitnessTest(id);
+        patch((d) => ({ ...d, health: { ...d.health, tests: d.health.tests.filter((t) => t.id !== id) } }));
+        return true;
+      }, "Couldn't delete the fitness test"),
   };
 }
 

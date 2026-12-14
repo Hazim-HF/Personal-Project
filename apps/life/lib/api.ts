@@ -152,6 +152,17 @@ export type Note = {
   updatedAt: string;
 };
 
+export type HealthProfile = { targetWeight: number | null; heightCm: number | null; birthDate: string | null };
+export type Weight = { id: string; day: string; weight: number; notes: string };
+export type FitnessTest = {
+  id: string;
+  day: string;
+  pushUps: number | null;
+  sitUps: number | null;
+  runSeconds: number | null;
+  notes: string;
+};
+
 export type LifeData = {
   targets: Target[];
   checkins: Checkin[];
@@ -160,6 +171,7 @@ export type LifeData = {
   wishes: Wish[];
   bucket: BucketItem[];
   notes: Note[];
+  health: { profile: HealthProfile; weights: Weight[]; tests: FitnessTest[] };
 };
 
 export function getLife() {
@@ -215,3 +227,16 @@ export const createNote = (input: NoteInput) => apiFetch<{ note: Note }>("/api/l
 export const updateNote = (id: string, input: NoteInput) =>
   apiFetch<{ note: Note }>(`/api/life/notes/${id}`, send("PATCH", input));
 export const deleteNote = (id: string) => apiFetch<Deleted>(`/api/life/notes/${id}`, send("DELETE"));
+
+export const setHealthProfile = (input: Partial<HealthProfile>) =>
+  apiFetch<{ profile: HealthProfile }>("/api/life/health", send("PUT", input));
+export const saveWeight = (input: { day: string; weight: number; notes?: string }) =>
+  apiFetch<{ weight: Weight }>("/api/life/weights", send("PUT", input));
+export const deleteWeight = (id: string) => apiFetch<Deleted>(`/api/life/weights/${id}`, send("DELETE"));
+
+export type FitnessTestInput = Partial<Omit<FitnessTest, "id">>;
+export const createFitnessTest = (input: FitnessTestInput) =>
+  apiFetch<{ test: FitnessTest }>("/api/life/fitness-tests", send("POST", input));
+export const updateFitnessTest = (id: string, input: FitnessTestInput) =>
+  apiFetch<{ test: FitnessTest }>(`/api/life/fitness-tests/${id}`, send("PATCH", input));
+export const deleteFitnessTest = (id: string) => apiFetch<Deleted>(`/api/life/fitness-tests/${id}`, send("DELETE"));
