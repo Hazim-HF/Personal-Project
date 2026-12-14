@@ -5,6 +5,7 @@
 //   2. Finance Tracker  - domain models for finance.hazimfitri.com
 //   3. Vehicle Tracker  - domain models for vehicle.hazimfitri.com
 //   4. Wedding Planner  - planner + public e-kad for the invitation app
+//   5. Career           - private job-hunt notes for career.hazimfitri.com
 // (Paper trading lives at the end of the Finance Tracker section.)
 
 generator client {
@@ -50,6 +51,10 @@ model User {
   wedding               Wedding?
   vehicles              Vehicle[]
   serviceRecords        ServiceRecord[]
+  careerCompanies       CareerCompany[]
+  careerAgencies        CareerAgency[]
+  careerJobSites        CareerJobSite[]
+  careerNotes           CareerNote[]
 
   @@map("users")
 }
@@ -741,4 +746,95 @@ model TaarufNote {
 
   @@index([weddingId])
   @@map("taaruf_notes")
+}
+
+// ============================================================
+// 5. Career
+// ============================================================
+// Private job-hunt notes: companies to apply to and their perks, recruitment
+// agencies, remote job sites, and one-to-one prep. Only the owner sees them.
+
+model CareerCompany {
+  id          String       @id @default(uuid()) @db.Uuid
+  userId      String       @db.Uuid
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  departments String       @default("")
+  status      String       @default("NOT_APPLIED") // NOT_APPLIED | APPLIED | INTERVIEW | OFFER | REJECTED
+  notes       String       @default("")
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  perks       CareerPerk[]
+
+  @@index([userId])
+  @@map("career_companies")
+}
+
+// One perk a company is known for: kind is the perk ("Flexi benefit",
+// "Paternity leave", ...), value is how much of it ("4k", "3 bulan", ...).
+model CareerPerk {
+  id        String        @id @default(uuid()) @db.Uuid
+  companyId String        @db.Uuid
+  company   CareerCompany @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  kind      String
+  value     String        @default("")
+  createdAt DateTime      @default(now())
+
+  @@index([companyId])
+  @@map("career_perks")
+}
+
+model CareerAgency {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  country    String // MY | SG
+  status     String   @default("NOT_REGISTERED") // NOT_REGISTERED | REGISTERED | CONSULTANT_CALLED
+  consultant String   @default("")
+  notes      String   @default("")
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([userId])
+  @@map("career_agencies")
+}
+
+// A job board or work-from-home site. category is "Job board" or the field
+// the site is for ("Customer Service", "Data Entry", ...).
+model CareerJobSite {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  url         String   @default("")
+  description String   @default("")
+  category    String
+  status      String   @default("NOT_CHECKED") // NOT_CHECKED | ACCOUNT_MADE | APPLIED
+  notes       String   @default("")
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+  @@map("career_job_sites")
+}
+
+// ONE_TO_ONE: a question for a one-to-one (title) and what was said (body).
+// SESSION: dated notes from a one-to-one. TIP: job-hunt advice worth keeping.
+model CareerNote {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      String
+  title     String    @default("")
+  body      String    @default("")
+  noteDate  DateTime?
+  sortOrder Int       @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("career_notes")
 }

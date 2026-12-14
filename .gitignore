@@ -47,3 +47,7 @@ coverage/
 
 # misc
 *.tsbuildinfo
+# personal goals, wishlist and bucket list (private, never pushed)
+/goals/
+# career notes, one-to-ones and work prep (private, never pushed)
+/career/
