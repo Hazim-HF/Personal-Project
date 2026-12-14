@@ -22,6 +22,7 @@ const ekadRoutes = require("./routes/ekadRoutes");
 const vehicleRoutes = require("./routes/vehicleRoutes");
 const serviceRecordRoutes = require("./routes/serviceRecordRoutes");
 const careerRoutes = require("./routes/careerRoutes");
+const lifeRoutes = require("./routes/lifeRoutes");
 const { sendEmail } = require("./lib/mailer");
 
 const app = express();
@@ -277,6 +278,7 @@ app.use("/api/public/kad", ekadRoutes);
 app.use("/api/vehicles", authMiddleware, vehicleRoutes);
 app.use("/api/service-records", authMiddleware, serviceRecordRoutes);
 app.use("/api/career", authMiddleware, careerRoutes);
+app.use("/api/life", authMiddleware, lifeRoutes);
 
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {

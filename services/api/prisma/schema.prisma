@@ -55,6 +55,11 @@ model User {
   careerAgencies        CareerAgency[]
   careerJobSites        CareerJobSite[]
   careerNotes           CareerNote[]
+  lifeTargets           LifeTarget[]
+  lifeDoas              LifeDoa[]
+  lifeWishes            LifeWish[]
+  lifeBucketItems       LifeBucketItem[]
+  lifeNotes             LifeNote[]
 
   @@map("users")
 }
@@ -837,4 +842,149 @@ model CareerNote {
 
   @@index([userId])
   @@map("career_notes")
+}
+
+// ---------------------------------------------------------------------------
+// Life: personal targets and the daily habits that make them, doa and hajat,
+// a wishlist, a bucket list and free notes. Private to one user; the Life app
+// (apps/life) is the only thing that reads it.
+
+// A target with a time box and a system to follow, e.g. "6 months of
+// sleeping by 10 pm and waking at 4 am for tahajud".
+model LifeTarget {
+  id        String         @id @default(uuid()) @db.Uuid
+  userId    String         @db.Uuid
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  why       String         @default("")
+  startDate DateTime       @db.Date
+  endDate   DateTime?      @db.Date
+  status    String         @default("ACTIVE") // ACTIVE | DONE | DROPPED
+  notes     String         @default("")
+  sortOrder Int            @default(0)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  habits    LifeHabit[]
+  weekNotes LifeWeekNote[]
+
+  @@index([userId])
+  @@map("life_targets")
+}
+
+// One step of a target's system, ticked off day by day.
+model LifeHabit {
+  id        String        @id @default(uuid()) @db.Uuid
+  targetId  String        @db.Uuid
+  target    LifeTarget    @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  name      String
+  sortOrder Int           @default(0)
+  createdAt DateTime      @default(now())
+  checkins  LifeCheckin[]
+
+  @@index([targetId])
+  @@map("life_habits")
+}
+
+// A habit kept on one day. No row means not kept.
+model LifeCheckin {
+  id        String    @id @default(uuid()) @db.Uuid
+  habitId   String    @db.Uuid
+  habit     LifeHabit @relation(fields: [habitId], references: [id], onDelete: Cascade)
+  day       DateTime  @db.Date
+  createdAt DateTime  @default(now())
+
+  @@unique([habitId, day])
+  @@map("life_checkins")
+}
+
+// The note for one week of a target (weeks start on Monday).
+model LifeWeekNote {
+  id        String     @id @default(uuid()) @db.Uuid
+  targetId  String     @db.Uuid
+  target    LifeTarget @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  weekStart DateTime   @db.Date
+  note      String     @default("")
+  updatedAt DateTime   @updatedAt
+
+  @@unique([targetId, weekStart])
+  @@map("life_week_notes")
+}
+
+// A doa to recite (kind DOA), or a hajat: something being asked of Allah,
+// with the date it was granted once it is.
+model LifeDoa {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind       String    @default("DOA") // DOA | HAJAT
+  title      String
+  arabic     String    @default("")
+  rumi       String    @default("")
+  meaning    String    @default("")
+  source     String    @default("")
+  category   String    @default("")
+  favourite  Boolean   @default(false)
+  answeredAt DateTime? @db.Date
+  sortOrder  Int       @default(0)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("life_doas")
+}
+
+// Something to buy or own. paid/boughtAt/review are filled in once bought.
+model LifeWish {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  why       String    @default("")
+  price     Decimal?  @db.Decimal(12, 2)
+  priority  String    @default("MEDIUM") // HIGH | MEDIUM | LOW
+  status    String    @default("WANTED") // WANTED | SAVING | BOUGHT | DROPPED
+  url       String    @default("")
+  boughtAt  DateTime? @db.Date
+  paid      Decimal?  @db.Decimal(12, 2)
+  review    String    @default("")
+  sortOrder Int       @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("life_wishes")
+}
+
+// Something to do or experience in this life; doneAt is set once it's done.
+model LifeBucketItem {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  category  String
+  notes     String    @default("")
+  doneAt    DateTime? @db.Date
+  sortOrder Int       @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("life_bucket_items")
+}
+
+// Anything else worth keeping: reminders, quotes, lessons, ideas.
+model LifeNote {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String   @default("")
+  body      String   @default("")
+  tag       String   @default("")
+  pinned    Boolean  @default(false)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@map("life_notes")
 }
