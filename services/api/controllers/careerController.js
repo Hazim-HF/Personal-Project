@@ -8,7 +8,17 @@ const COMPANY_STATUSES = ["NOT_APPLIED", "APPLIED", "INTERVIEW", "OFFER", "REJEC
 const AGENCY_STATUSES = ["NOT_REGISTERED", "REGISTERED", "CONSULTANT_CALLED"];
 const COUNTRIES = ["MY", "SG"];
 const SITE_STATUSES = ["NOT_CHECKED", "ACCOUNT_MADE", "APPLIED"];
-const NOTE_KINDS = ["ONE_TO_ONE", "SESSION", "TIP"];
+const NOTE_KINDS = [
+  "ONE_TO_ONE",
+  "SESSION",
+  "TIP",
+  "RESUME_TIP",
+  "INTERVIEW_TIP",
+  "NETWORKING_TIP",
+  "LINKEDIN_TIP",
+  "WORK_TIP",
+  "IDEA",
+];
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -304,7 +314,8 @@ async function deleteSite(req, res) {
 }
 
 // ---------------------------------------------------------------------------
-// Notes: one-to-one questions, session notes and tips
+// Notes: one-to-one questions, session notes, tips (agency, resume, interview,
+// networking, LinkedIn, work) and ideas for the site
 
 function noteFields(body, { partial }) {
   const data = {};

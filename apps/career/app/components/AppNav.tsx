@@ -11,6 +11,7 @@ const NAV_LINKS = [
   { href: "/agencies", label: "Agencies" },
   { href: "/job-sites", label: "Job sites" },
   { href: "/one-to-one", label: "1:1" },
+  { href: "/tips", label: "Tips" },
 ];
 
 export default function AppNav() {

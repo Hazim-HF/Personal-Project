@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
+import type { Note } from "@/lib/api";
+import NoteSheet from "@/app/components/NoteSheet";
 import { useCareer } from "@/app/components/useCareer";
 import { Card, Chip, Loading, PageShell } from "@/app/components/ui";
-import { AGENCY_STATUSES, COMPANY_STATUSES, SITE_STATUSES, groupBy, perkKindRank } from "@/lib/career";
+import { AGENCY_STATUSES, COMPANY_STATUSES, SITE_STATUSES, TIP_GROUPS, groupBy, perkKindRank } from "@/lib/career";
 
 function Stat({ label, value, sub, href }: { label: string; value: string; sub: string; href: string }) {
   return (
@@ -21,6 +24,7 @@ function Stat({ label, value, sub, href }: { label: string; value: string; sub: 
 export default function DashboardPage() {
   const career = useCareer();
   const { data } = career;
+  const [editingIdea, setEditingIdea] = useState<{ note: Note | null } | null>(null);
 
   if (!data) {
     return (
@@ -34,7 +38,11 @@ export default function DashboardPage() {
   const { companies, agencies, sites, notes } = data;
   const pipeline = companies.filter((c) => c.status !== "NOT_APPLIED");
   const questions = notes.filter((n) => n.kind === "ONE_TO_ONE");
-  const tips = notes.filter((n) => n.kind === "TIP");
+  // Tips in the same order as the Tips page's sections.
+  const tips = TIP_GROUPS.flatMap((group) =>
+    notes.filter((n) => n.kind === group.kind).map((note) => ({ note, group }))
+  );
+  const ideas = notes.filter((n) => n.kind === "IDEA");
   const perkKinds = groupBy(
     companies.flatMap((c) => c.perks),
     (p) => p.kind
@@ -134,17 +142,58 @@ export default function DashboardPage() {
         </Card>
 
         <Card>
-          <h2 className="font-semibold">Tips</h2>
-          <div className="mt-4 space-y-4 text-sm">
-            {tips.map((t) => (
-              <div key={t.id}>
-                <p className="font-medium text-emerald-300">{t.title}</p>
-                <p className="mt-1 whitespace-pre-line text-slate-300">{t.body}</p>
-              </div>
-            ))}
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="font-semibold">Tips</h2>
+            <Link href="/tips" className="text-sm text-emerald-300 hover:underline">
+              All tips
+            </Link>
           </div>
+          <ul className="mt-4 space-y-3 text-sm">
+            {tips.map(({ note, group }) => (
+              <li key={note.id}>
+                <p className="text-xs uppercase tracking-wide text-slate-400">{group.label}</p>
+                <Link href={`/tips#${group.id}`} className="text-slate-200 hover:text-emerald-300 hover:underline">
+                  {note.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Card>
+
+        <Card className="lg:col-span-2">
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="font-semibold">Future enhancements</h2>
+            <button onClick={() => setEditingIdea({ note: null })} className="text-sm text-emerald-300 hover:underline">
+              Add idea
+            </button>
+          </div>
+          {ideas.length === 0 ? (
+            <p className="mt-4 text-sm text-slate-400">Ideas for this site go here.</p>
+          ) : (
+            <ol className="mt-4 list-decimal space-y-3 pl-5 text-sm">
+              {ideas.map((idea) => (
+                <li key={idea.id}>
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="text-slate-200">{idea.title}</span>
+                    <button
+                      onClick={() => setEditingIdea({ note: idea })}
+                      className="shrink-0 text-xs text-slate-400 hover:text-white"
+                      aria-label={`Edit idea ${idea.title}`}
+                    >
+                      Edit
+                    </button>
+                  </div>
+                  {idea.body && <p className="mt-1 whitespace-pre-line text-slate-400">{idea.body}</p>}
+                </li>
+              ))}
+            </ol>
+          )}
         </Card>
       </div>
+
+      {editingIdea && (
+        <NoteSheet career={career} note={editingIdea.note} kind="IDEA" onClose={() => setEditingIdea(null)} />
+      )}
     </PageShell>
   );
 }

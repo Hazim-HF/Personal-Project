@@ -1,4 +1,4 @@
-import type { AgencyStatus, CompanyStatus, Country, Perk, SiteStatus } from "@/lib/api";
+import type { AgencyStatus, CompanyStatus, Country, Perk, SiteStatus, TipKind } from "@/lib/api";
 
 export type StatusOption<T extends string> = { value: T; label: string; tone: Tone };
 export type Tone = "slate" | "sky" | "amber" | "emerald" | "rose";
@@ -35,6 +35,16 @@ export const TONE_CLASSES: Record<Tone, string> = {
   emerald: "border-emerald-300/30 bg-emerald-300/10 text-emerald-300",
   rose: "border-rose-300/30 bg-rose-300/10 text-rose-300",
 };
+
+// The Tips page's sections, in order. `id` is the section's anchor.
+export const TIP_GROUPS: { kind: TipKind; id: string; label: string; blurb: string }[] = [
+  { kind: "RESUME_TIP", id: "resume", label: "Resume", blurb: "What to put in your resume, and what to leave out." },
+  { kind: "LINKEDIN_TIP", id: "linkedin", label: "LinkedIn", blurb: "Your headline and profile." },
+  { kind: "INTERVIEW_TIP", id: "interview", label: "Interview", blurb: "Before and during an interview." },
+  { kind: "NETWORKING_TIP", id: "networking", label: "Networking", blurb: "Questions for GTKY chats and coffee catch-ups." },
+  { kind: "WORK_TIP", id: "work", label: "At work", blurb: "Performing well, and working well with colleagues and your boss." },
+  { kind: "TIP", id: "agencies", label: "Recruitment agencies", blurb: "Getting recruiters to work for you." },
+];
 
 // Perk kinds the site already knows, offered first when adding a perk.
 export const PERK_KINDS = ["Flexi benefit", "Paternity leave", "EPF employer", "At the office", "MC without MC slip"];

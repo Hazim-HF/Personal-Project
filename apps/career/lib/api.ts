@@ -83,7 +83,8 @@ export type CompanyStatus = "NOT_APPLIED" | "APPLIED" | "INTERVIEW" | "OFFER" | 
 export type AgencyStatus = "NOT_REGISTERED" | "REGISTERED" | "CONSULTANT_CALLED";
 export type SiteStatus = "NOT_CHECKED" | "ACCOUNT_MADE" | "APPLIED";
 export type Country = "MY" | "SG";
-export type NoteKind = "ONE_TO_ONE" | "SESSION" | "TIP";
+export type TipKind = "TIP" | "RESUME_TIP" | "INTERVIEW_TIP" | "NETWORKING_TIP" | "LINKEDIN_TIP" | "WORK_TIP";
+export type NoteKind = "ONE_TO_ONE" | "SESSION" | "IDEA" | TipKind;
 
 export type Perk = { id: string; companyId: string; kind: string; value: string };
 

@@ -9,11 +9,17 @@ const COPY: Record<NoteKind, { noun: string; titleLabel: string; bodyLabel: stri
   TIP: { noun: "tip", titleLabel: "Title", bodyLabel: "Tip", dated: false },
   ONE_TO_ONE: { noun: "question", titleLabel: "Question", bodyLabel: "What was said", dated: false },
   SESSION: { noun: "session note", titleLabel: "Title", bodyLabel: "Notes", dated: true },
+  RESUME_TIP: { noun: "resume tip", titleLabel: "Title", bodyLabel: "Tip", dated: false },
+  INTERVIEW_TIP: { noun: "interview tip", titleLabel: "Title", bodyLabel: "Tip", dated: false },
+  NETWORKING_TIP: { noun: "networking tip", titleLabel: "Title", bodyLabel: "Tip", dated: false },
+  LINKEDIN_TIP: { noun: "LinkedIn tip", titleLabel: "Title", bodyLabel: "Tip", dated: false },
+  WORK_TIP: { noun: "work tip", titleLabel: "Title", bodyLabel: "Tip", dated: false },
+  IDEA: { noun: "idea", titleLabel: "Idea", bodyLabel: "Details", dated: false },
 };
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-// Add or edit a tip, a one-to-one question or a session note.
+// Add or edit a tip, a one-to-one question, a session note or an idea for the site.
 export default function NoteSheet({
   career,
   note,
