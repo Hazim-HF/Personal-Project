@@ -12,6 +12,7 @@ async function listVehicles(req, res) {
   const vehicles = await prisma.vehicle.findMany({
     where: { userId: req.user.id, isArchived: false },
     orderBy: { createdAt: "asc" },
+    include: { _count: { select: { serviceRecords: true } } },
   });
 
   res.json({ vehicles });

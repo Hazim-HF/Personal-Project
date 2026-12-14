@@ -1,4 +1,4 @@
-import type { ServiceCategory, ServiceRecord, Vehicle, VehicleType } from "@/lib/api";
+import type { PaymentMethod, ServiceCategory, ServiceRecord, Vehicle, VehicleType } from "@/lib/api";
 
 export const VEHICLE_TYPES: { value: VehicleType; label: string }[] = [
   { value: "CAR", label: "Car" },
@@ -8,18 +8,45 @@ export const VEHICLE_TYPES: { value: VehicleType; label: string }[] = [
   { value: "OTHER", label: "Other" },
 ];
 
-export const SERVICE_CATEGORIES: { value: ServiceCategory; label: string; icon: string }[] = [
-  { value: "OIL_CHANGE", label: "Oil Change", icon: "🛢️" },
-  { value: "TIRES", label: "Tires", icon: "🛞" },
-  { value: "BRAKES", label: "Brakes", icon: "🛑" },
-  { value: "BATTERY", label: "Battery", icon: "🔋" },
-  { value: "INSPECTION", label: "Inspection", icon: "📋" },
-  { value: "REPAIR", label: "Repair", icon: "🔧" },
-  { value: "OTHER", label: "Other", icon: "🧰" },
+// `chip` colours a category's pill, `dot` its marker. Kept as whole class
+// strings so Tailwind picks them up.
+export const SERVICE_CATEGORIES: {
+  value: ServiceCategory;
+  label: string;
+  icon: string;
+  chip: string;
+  dot: string;
+}[] = [
+  { value: "OIL_CHANGE", label: "Oil", icon: "🛢️", chip: "border-amber-400/40 bg-amber-400/10 text-amber-300", dot: "bg-amber-400" },
+  { value: "FILTER", label: "Filter", icon: "🧽", chip: "border-emerald-400/40 bg-emerald-400/10 text-emerald-300", dot: "bg-emerald-400" },
+  { value: "BRAKES", label: "Brake", icon: "🛑", chip: "border-rose-400/40 bg-rose-400/10 text-rose-300", dot: "bg-rose-400" },
+  { value: "TIRES", label: "Tyre", icon: "🛞", chip: "border-slate-400/40 bg-slate-400/10 text-slate-200", dot: "bg-slate-300" },
+  { value: "BELT", label: "Belt", icon: "➰", chip: "border-violet-400/40 bg-violet-400/10 text-violet-300", dot: "bg-violet-400" },
+  { value: "BATTERY", label: "Battery", icon: "🔋", chip: "border-cyan-400/40 bg-cyan-400/10 text-cyan-300", dot: "bg-cyan-400" },
+  { value: "AIRCOND", label: "Aircond", icon: "❄️", chip: "border-sky-400/40 bg-sky-400/10 text-sky-300", dot: "bg-sky-400" },
+  { value: "INSPECTION", label: "Inspection", icon: "📋", chip: "border-fuchsia-400/40 bg-fuchsia-400/10 text-fuchsia-300", dot: "bg-fuchsia-400" },
+  { value: "REPAIR", label: "Repair", icon: "🔧", chip: "border-orange-400/40 bg-orange-400/10 text-orange-300", dot: "bg-orange-400" },
+  { value: "OTHER", label: "Other", icon: "🧰", chip: "border-white/15 bg-white/5 text-slate-300", dot: "bg-slate-400" },
 ];
+
+export const PAYMENT_METHODS: { value: PaymentMethod; label: string; short: string }[] = [
+  { value: "CASH", label: "Cash", short: "Cash" },
+  { value: "CARD", label: "Debit/Credit Card", short: "Card" },
+  { value: "EWALLET", label: "E-Wallet", short: "E-Wallet" },
+  { value: "TRANSFER", label: "Online Transfer", short: "Transfer" },
+  { value: "OTHER", label: "Other", short: "Other" },
+];
+
+export function paymentLabel(method: PaymentMethod | null) {
+  return PAYMENT_METHODS.find((m) => m.value === method)?.label ?? null;
+}
 
 export function categoryMeta(category: ServiceCategory) {
   return SERVICE_CATEGORIES.find((c) => c.value === category) ?? SERVICE_CATEGORIES[SERVICE_CATEGORIES.length - 1];
+}
+
+export function vehicleTypeIcon(type: VehicleType) {
+  return { CAR: "🚗", MOTORCYCLE: "🏍️", TRUCK: "🚚", VAN: "🚐", OTHER: "🚙" }[type] ?? "🚙";
 }
 
 export function vehicleTypeLabel(type: VehicleType) {
@@ -32,6 +59,19 @@ export function formatMoney(amount: number) {
 
 export function formatDate(date: string) {
   return new Date(date).toLocaleDateString("en-MY", { day: "numeric", month: "short", year: "numeric" });
+}
+
+export function formatLongDate(date: string) {
+  return new Date(date).toLocaleDateString("en-MY", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+export function formatMonthYear(date: string) {
+  return new Date(date).toLocaleDateString("en-MY", { month: "short", year: "2-digit" });
 }
 
 export function formatMileage(km: number) {
