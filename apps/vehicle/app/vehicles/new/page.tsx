@@ -44,7 +44,7 @@ export default function NewVehiclePage() {
         plateNumber: plateNumber || undefined,
         mileage: mileage || undefined,
       });
-      router.push("/dashboard");
+      router.push("/vehicles");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to add vehicle");
       setSubmitting(false);

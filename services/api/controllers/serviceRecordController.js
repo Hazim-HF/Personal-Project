@@ -1,14 +1,106 @@
 const prisma = require("../prisma/client");
 
-const SERVICE_CATEGORIES = ["OIL_CHANGE", "TIRES", "BRAKES", "BATTERY", "INSPECTION", "REPAIR", "OTHER"];
+const SERVICE_CATEGORIES = [
+  "OIL_CHANGE",
+  "FILTER",
+  "BRAKES",
+  "TIRES",
+  "BELT",
+  "BATTERY",
+  "AIRCOND",
+  "INSPECTION",
+  "REPAIR",
+  "OTHER",
+];
+const PAYMENT_METHODS = ["CASH", "CARD", "EWALLET", "TRANSFER", "OTHER"];
+const MAX_ITEMS = 50;
 
-const includeVehicle = {
+const includeRelations = {
   vehicle: { select: { id: true, name: true, plateNumber: true } },
+  items: { orderBy: { sortOrder: "asc" } },
 };
 
 function parseDate(value) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function badRequest(message) {
+  const err = new Error(message);
+  err.status = 400;
+  return err;
+}
+
+// Turns a request body into the fields of a visit and its items, or throws a
+// 400. A body without `items` is the old single-job shape (category, title,
+// cost) and becomes a one-item visit.
+function parseVisit(body) {
+  const { date, mileage, workshop, notes, nextDueDate, nextDueMileage, paymentMethod } = body;
+
+  if (mileage === undefined || mileage === "" || mileage === null) throw badRequest("mileage is required");
+  const mileageNum = Number(mileage);
+  if (!Number.isInteger(mileageNum) || mileageNum < 0) throw badRequest("mileage must be a whole number");
+
+  const rawItems = Array.isArray(body.items)
+    ? body.items
+    : body.title || body.category
+      ? [{ category: body.category, name: body.title, cost: body.cost }]
+      : [];
+
+  if (rawItems.length === 0) throw badRequest("Add at least one item");
+  if (rawItems.length > MAX_ITEMS) throw badRequest(`A visit can have at most ${MAX_ITEMS} items`);
+
+  const items = rawItems.map((item, index) => {
+    const name = typeof item?.name === "string" ? item.name.trim() : "";
+    if (!name) throw badRequest(`Item ${index + 1} needs a name`);
+    if (!SERVICE_CATEGORIES.includes(item.category)) {
+      throw badRequest(`Item ${index + 1}: category must be one of: ${SERVICE_CATEGORIES.join(", ")}`);
+    }
+    const cost = item.cost === undefined || item.cost === "" || item.cost === null ? 0 : Number(item.cost);
+    if (!Number.isFinite(cost) || cost < 0) throw badRequest(`Item ${index + 1}: cost must be zero or more`);
+    return { category: item.category, name, cost: Math.round(cost * 100) / 100, sortOrder: index };
+  });
+
+  const serviceDate = date ? parseDate(date) : new Date();
+  if (!serviceDate) throw badRequest("date is invalid");
+
+  const nextDate = nextDueDate ? parseDate(nextDueDate) : null;
+  if (nextDueDate && !nextDate) throw badRequest("nextDueDate is invalid");
+
+  const nextMileage =
+    nextDueMileage === undefined || nextDueMileage === "" || nextDueMileage === null ? null : Number(nextDueMileage);
+  if (nextMileage !== null && (!Number.isInteger(nextMileage) || nextMileage < 0)) {
+    throw badRequest("nextDueMileage must be a whole number");
+  }
+
+  if (paymentMethod && !PAYMENT_METHODS.includes(paymentMethod)) {
+    throw badRequest(`paymentMethod must be one of: ${PAYMENT_METHODS.join(", ")}`);
+  }
+
+  const total = items.reduce((sum, item) => sum + item.cost, 0);
+
+  return {
+    record: {
+      // The first item and the joined names stand in for the visit wherever a
+      // single category / title is shown (reminders, dashboard).
+      category: items[0].category,
+      title: items.map((item) => item.name).join(", ").slice(0, 500),
+      date: serviceDate,
+      mileage: mileageNum,
+      cost: Math.round(total * 100) / 100,
+      workshop: workshop ? String(workshop).trim() || null : null,
+      notes: notes ? String(notes) : null,
+      nextDueDate: nextDate,
+      nextDueMileage: nextMileage,
+      paymentMethod: paymentMethod || null,
+    },
+    items,
+  };
+}
+
+function handleError(res, err) {
+  if (err.status === 400) return res.status(400).json({ message: err.message });
+  throw err;
 }
 
 async function listServiceRecords(req, res) {
@@ -17,85 +109,103 @@ async function listServiceRecords(req, res) {
 
   const serviceRecords = await prisma.serviceRecord.findMany({
     where,
-    include: includeVehicle,
+    include: includeRelations,
     orderBy: { date: "desc" },
-    take: 200,
+    take: 500,
   });
 
   res.json({ serviceRecords });
 }
 
-async function createServiceRecord(req, res) {
-  const { vehicleId, category, title, date, mileage, cost, workshop, notes, nextDueDate, nextDueMileage } =
-    req.body;
-
-  if (!vehicleId || !category || !title || mileage === undefined || mileage === "") {
-    return res.status(400).json({ message: "vehicleId, category, title and mileage are required" });
-  }
-
-  if (!SERVICE_CATEGORIES.includes(category)) {
-    return res.status(400).json({ message: `category must be one of: ${SERVICE_CATEGORIES.join(", ")}` });
-  }
-
-  const mileageNum = Number(mileage);
-  if (!Number.isInteger(mileageNum) || mileageNum < 0) {
-    return res.status(400).json({ message: "mileage must be a whole number" });
-  }
-
-  const costNum = cost === undefined || cost === "" ? 0 : Number(cost);
-  if (!Number.isFinite(costNum) || costNum < 0) {
-    return res.status(400).json({ message: "cost must be zero or a positive number" });
-  }
-
-  const serviceDate = date ? parseDate(date) : new Date();
-  if (!serviceDate) {
-    return res.status(400).json({ message: "date is invalid" });
-  }
-
-  const nextDate = nextDueDate ? parseDate(nextDueDate) : null;
-  if (nextDueDate && !nextDate) {
-    return res.status(400).json({ message: "nextDueDate is invalid" });
-  }
-
-  const nextMileage = nextDueMileage === undefined || nextDueMileage === "" ? null : Number(nextDueMileage);
-  if (nextMileage !== null && (!Number.isInteger(nextMileage) || nextMileage < 0)) {
-    return res.status(400).json({ message: "nextDueMileage must be a whole number" });
-  }
-
-  const vehicle = await prisma.vehicle.findFirst({
-    where: { id: vehicleId, userId: req.user.id },
+async function getServiceRecord(req, res) {
+  const serviceRecord = await prisma.serviceRecord.findFirst({
+    where: { id: req.params.id, userId: req.user.id },
+    include: includeRelations,
   });
-  if (!vehicle) {
-    return res.status(404).json({ message: "Vehicle not found" });
+  if (!serviceRecord) return res.status(404).json({ message: "Service record not found" });
+  res.json({ serviceRecord });
+}
+
+// Keep the vehicle's odometer at the highest reading we've seen.
+async function bumpMileage(tx, vehicle, mileage) {
+  if (mileage > vehicle.mileage) {
+    await tx.vehicle.update({ where: { id: vehicle.id }, data: { mileage } });
   }
+}
+
+async function createServiceRecord(req, res) {
+  let visit;
+  try {
+    visit = parseVisit(req.body);
+  } catch (err) {
+    return handleError(res, err);
+  }
+
+  const { vehicleId } = req.body;
+  if (!vehicleId) return res.status(400).json({ message: "vehicleId is required" });
+
+  const vehicle = await prisma.vehicle.findFirst({ where: { id: vehicleId, userId: req.user.id } });
+  if (!vehicle) return res.status(404).json({ message: "Vehicle not found" });
 
   const serviceRecord = await prisma.$transaction(async (tx) => {
     const record = await tx.serviceRecord.create({
       data: {
+        ...visit.record,
         userId: req.user.id,
         vehicleId,
-        category,
-        title,
-        date: serviceDate,
-        mileage: mileageNum,
-        cost: costNum,
-        workshop: workshop || null,
-        notes: notes || null,
-        nextDueDate: nextDate,
-        nextDueMileage: nextMileage,
+        items: { create: visit.items },
       },
-      include: includeVehicle,
+      include: includeRelations,
     });
-
-    // Keep the vehicle's odometer at the highest reading we've seen.
-    if (mileageNum > vehicle.mileage) {
-      await tx.vehicle.update({ where: { id: vehicleId }, data: { mileage: mileageNum } });
-    }
-
+    await bumpMileage(tx, vehicle, visit.record.mileage);
     return record;
   });
 
   res.status(201).json({ serviceRecord });
 }
 
-module.exports = { listServiceRecords, createServiceRecord, SERVICE_CATEGORIES };
+async function updateServiceRecord(req, res) {
+  let visit;
+  try {
+    visit = parseVisit(req.body);
+  } catch (err) {
+    return handleError(res, err);
+  }
+
+  const existing = await prisma.serviceRecord.findFirst({
+    where: { id: req.params.id, userId: req.user.id },
+    include: { vehicle: true },
+  });
+  if (!existing) return res.status(404).json({ message: "Service record not found" });
+
+  const serviceRecord = await prisma.$transaction(async (tx) => {
+    await tx.serviceItem.deleteMany({ where: { serviceRecordId: existing.id } });
+    const record = await tx.serviceRecord.update({
+      where: { id: existing.id },
+      data: { ...visit.record, items: { create: visit.items } },
+      include: includeRelations,
+    });
+    await bumpMileage(tx, existing.vehicle, visit.record.mileage);
+    return record;
+  });
+
+  res.json({ serviceRecord });
+}
+
+async function deleteServiceRecord(req, res) {
+  const { count } = await prisma.serviceRecord.deleteMany({
+    where: { id: req.params.id, userId: req.user.id },
+  });
+  if (count === 0) return res.status(404).json({ message: "Service record not found" });
+  res.json({ message: "Service record deleted" });
+}
+
+module.exports = {
+  listServiceRecords,
+  getServiceRecord,
+  createServiceRecord,
+  updateServiceRecord,
+  deleteServiceRecord,
+  SERVICE_CATEGORIES,
+  PAYMENT_METHODS,
+};

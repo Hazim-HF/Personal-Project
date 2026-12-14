@@ -433,10 +433,23 @@ enum ServiceCategory {
   INSPECTION
   REPAIR
   OTHER
+  FILTER
+  BELT
+  AIRCOND
 }
 
-// One maintenance job done on a vehicle. nextDueDate / nextDueMileage drive the
-// "upcoming maintenance" reminders.
+enum PaymentMethod {
+  CASH
+  CARD
+  EWALLET
+  TRANSFER
+  OTHER
+}
+
+// One workshop visit for a vehicle, made up of ServiceItems (the parts and labour
+// on the bill). cost is the sum of the items' costs, and category / title mirror
+// the first item / all item names so older screens keep working.
+// nextDueDate / nextDueMileage drive the "upcoming maintenance" reminders.
 model ServiceRecord {
   id String @id @default(uuid()) @db.Uuid
 
@@ -455,12 +468,32 @@ model ServiceRecord {
   notes          String?
   nextDueDate    DateTime?
   nextDueMileage Int?
+  paymentMethod  PaymentMethod?
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
+
+  items ServiceItem[]
 
   @@index([userId, date])
   @@index([vehicleId, date])
   @@map("service_records")
+}
+
+// One line on a visit's bill: a part or a job such as "Oil Filter" or "Labour".
+model ServiceItem {
+  id String @id @default(uuid()) @db.Uuid
+
+  serviceRecordId String        @db.Uuid
+  serviceRecord   ServiceRecord @relation(fields: [serviceRecordId], references: [id], onDelete: Cascade)
+
+  category  ServiceCategory
+  name      String
+  cost      Decimal         @default(0) @db.Decimal(12, 2)
+  sortOrder Int             @default(0)
+  createdAt DateTime        @default(now())
+
+  @@index([serviceRecordId])
+  @@map("service_items")
 }
 
 // ============================================================

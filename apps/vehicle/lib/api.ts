@@ -58,9 +58,30 @@ export type Vehicle = {
   year: number | null;
   plateNumber: string | null;
   mileage: number;
+  _count?: { serviceRecords: number };
 };
 
-export type ServiceCategory = "OIL_CHANGE" | "TIRES" | "BRAKES" | "BATTERY" | "INSPECTION" | "REPAIR" | "OTHER";
+export type ServiceCategory =
+  | "OIL_CHANGE"
+  | "FILTER"
+  | "BRAKES"
+  | "TIRES"
+  | "BELT"
+  | "BATTERY"
+  | "AIRCOND"
+  | "INSPECTION"
+  | "REPAIR"
+  | "OTHER";
+
+export type PaymentMethod = "CASH" | "CARD" | "EWALLET" | "TRANSFER" | "OTHER";
+
+export type ServiceItem = {
+  id: string;
+  category: ServiceCategory;
+  name: string;
+  cost: string;
+  sortOrder: number;
+};
 
 export type ServiceRecord = {
   id: string;
@@ -74,6 +95,8 @@ export type ServiceRecord = {
   notes: string | null;
   nextDueDate: string | null;
   nextDueMileage: number | null;
+  paymentMethod: PaymentMethod | null;
+  items: ServiceItem[];
   vehicle: { id: string; name: string; plateNumber: string | null };
 };
 
@@ -138,22 +161,42 @@ export function getServiceRecords() {
   return apiFetch<{ serviceRecords: ServiceRecord[] }>("/api/service-records");
 }
 
-export type NewServiceRecordInput = {
-  vehicleId: string;
+export type ServiceItemInput = {
   category: ServiceCategory;
-  title: string;
+  name: string;
+  cost: string;
+};
+
+export type ServiceRecordInput = {
+  vehicleId: string;
   date: string;
   mileage: string;
-  cost?: string;
+  items: ServiceItemInput[];
   workshop?: string;
   notes?: string;
+  paymentMethod?: PaymentMethod;
   nextDueDate?: string;
   nextDueMileage?: string;
 };
 
-export function createServiceRecord(input: NewServiceRecordInput) {
+export function getServiceRecord(id: string) {
+  return apiFetch<{ serviceRecord: ServiceRecord }>(`/api/service-records/${id}`);
+}
+
+export function createServiceRecord(input: ServiceRecordInput) {
   return apiFetch<{ serviceRecord: ServiceRecord }>("/api/service-records", {
     method: "POST",
     body: JSON.stringify(input),
   });
+}
+
+export function updateServiceRecord(id: string, input: ServiceRecordInput) {
+  return apiFetch<{ serviceRecord: ServiceRecord }>(`/api/service-records/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteServiceRecord(id: string) {
+  return apiFetch<{ message: string }>(`/api/service-records/${id}`, { method: "DELETE" });
 }

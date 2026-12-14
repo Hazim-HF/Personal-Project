@@ -6,6 +6,7 @@ import { logout } from "@/lib/api";
 
 const NAV_LINKS = [
   { href: "/dashboard", label: "Dashboard" },
+  { href: "/vehicles", label: "Vehicles" },
   { href: "/services", label: "Services" },
 ];
 
@@ -19,7 +20,7 @@ export default function AppNav() {
   }
 
   return (
-    // Phones: brand + sign out on one row, the two links as a full-width row
+    // Phones: brand + sign out on one row, the nav links as a full-width row
     // beneath. From md up it is a single pill.
     <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-3xl border border-white/10 bg-white/5 px-5 py-3 backdrop-blur-md md:flex-nowrap md:rounded-full">
       <div className="order-1 flex min-w-0 items-center gap-3">
@@ -38,7 +39,9 @@ export default function AppNav() {
 
       <nav className="order-3 flex w-full items-center gap-1 text-sm text-slate-300 md:order-2 md:w-auto" aria-label="Main">
         {NAV_LINKS.map((link) => {
-          const active = pathname === link.href || pathname.startsWith(`${link.href}/`);
+          // /vehicles/new is reached from the dashboard, so it isn't a "Vehicles" page.
+          const active =
+            (pathname === link.href || pathname.startsWith(`${link.href}/`)) && pathname !== "/vehicles/new";
           return (
             <Link
               key={link.href}

@@ -11,59 +11,70 @@ const icon = (d: ReactNode) => (
   </svg>
 );
 
-const NAV_LINKS = [
-  {
-    href: "/dashboard",
-    label: "Dashboard",
-    short: "Home",
-    icon: icon(<path d="M3 13h8V3H3v10zm10 8h8V11h-8v10zM3 21h8v-6H3v6zm10-18v6h8V3h-8z" />),
-  },
-  {
-    href: "/monthly",
-    label: "Monthly",
-    short: "Monthly",
-    icon: icon(
-      <>
-        <rect x="3" y="5" width="18" height="16" rx="2" />
-        <path d="M16 3v4M8 3v4M3 10h18M8 14h3v3H8z" />
-      </>
-    ),
-  },
-  {
-    href: "/transactions",
-    label: "Transactions",
-    short: "Activity",
-    icon: icon(<path d="M7 7h13M7 7l3-3M7 7l3 3M17 17H4m13 0l-3-3m3 3l-3 3" />),
-  },
-  {
-    href: "/budgets",
-    label: "Budgets",
-    short: "Budgets",
-    icon: icon(
-      <>
-        <circle cx="12" cy="12" r="9" />
-        <path d="M12 3v9l6.4 6.4" />
-      </>
-    ),
-  },
-  {
-    href: "/accounts",
-    label: "Accounts",
-    short: "Accounts",
-    icon: icon(<path d="M3 10l9-6 9 6M5 10v8m4-8v8m6-8v8m4-8v8M3 21h18" />),
-  },
-  {
-    href: "/paper-trading",
-    label: "Paper Trading",
-    short: "Trading",
-    icon: icon(<path d="M3 17l6-6 4 4 8-8m0 0h-5m5 0v5" />),
-  },
-];
+type NavLink = { href: string; label: string; short: string; icon: ReactNode };
+
+const DASHBOARD: NavLink = {
+  href: "/dashboard",
+  label: "Dashboard",
+  short: "Home",
+  icon: icon(<path d="M3 13h8V3H3v10zm10 8h8V11h-8v10zM3 21h8v-6H3v6zm10-18v6h8V3h-8z" />),
+};
+const MONTHLY: NavLink = {
+  href: "/monthly",
+  label: "Monthly",
+  short: "Monthly",
+  icon: icon(
+    <>
+      <rect x="3" y="5" width="18" height="16" rx="2" />
+      <path d="M16 3v4M8 3v4M3 10h18M8 14h3v3H8z" />
+    </>
+  ),
+};
+const TRANSACTIONS: NavLink = {
+  href: "/transactions",
+  label: "Transactions",
+  short: "Activity",
+  icon: icon(<path d="M7 7h13M7 7l3-3M7 7l3 3M17 17H4m13 0l-3-3m3 3l-3 3" />),
+};
+const PLAN: NavLink = {
+  href: "/plan",
+  label: "Plan",
+  short: "Plan",
+  icon: icon(<path d="M5 21V4m0 0h11l-2 4 2 4H5" />),
+};
+const REPORTS: NavLink = {
+  href: "/reports",
+  label: "Reports",
+  short: "Reports",
+  icon: icon(<path d="M4 20V10m6 10V4m6 16v-7m4 7H3" />),
+};
+const MORE: NavLink = {
+  href: "/more",
+  label: "More",
+  short: "More",
+  icon: icon(
+    <>
+      <circle cx="5" cy="12" r="1.3" />
+      <circle cx="12" cy="12" r="1.3" />
+      <circle cx="19" cy="12" r="1.3" />
+    </>
+  ),
+};
+
+// Desktop has room for Reports; phones keep five thumb-sized tabs and reach
+// everything else (Accounts, Budgets, Reports, Paper Trading, tools) from More.
+const DESKTOP_LINKS = [DASHBOARD, MONTHLY, TRANSACTIONS, PLAN, REPORTS, MORE];
+const PHONE_LINKS = [DASHBOARD, MONTHLY, TRANSACTIONS, PLAN, MORE];
+
+// Pages listed on the More page, so its tab stays lit on them.
+const MORE_PAGES = ["/more", "/accounts", "/budgets", "/paper-trading", "/health", "/tools"];
 
 export default function AppNav() {
   const pathname = usePathname();
   const router = useRouter();
-  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const under = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const isActive = (href: string, phone = false) =>
+    href === "/more" ? MORE_PAGES.some(under) || (phone && under("/reports")) : under(href);
 
   async function handleLogout() {
     await logout();
@@ -89,7 +100,7 @@ export default function AppNav() {
 
         {/* Desktop: links in the header. Phones use the tab bar below. */}
         <nav className="hidden items-center gap-1 text-sm text-slate-300 md:flex" aria-label="Main">
-          {NAV_LINKS.map((link) => (
+          {DESKTOP_LINKS.map((link) => (
             <Link
               key={link.href}
               href={link.href}
@@ -116,9 +127,9 @@ export default function AppNav() {
         className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-slate-950/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
         aria-label="Main"
       >
-        <ul className="grid grid-cols-6">
-          {NAV_LINKS.map((link) => {
-            const active = isActive(link.href);
+        <ul className="grid grid-cols-5">
+          {PHONE_LINKS.map((link) => {
+            const active = isActive(link.href, true);
             return (
               <li key={link.href}>
                 <Link

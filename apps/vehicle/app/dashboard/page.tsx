@@ -145,7 +145,11 @@ export default function DashboardPage() {
                     {vehicles.map((vehicle) => {
                       const latest = latestByVehicle.get(vehicle.id);
                       return (
-                        <div key={vehicle.id} className="rounded-2xl border border-white/10 bg-slate-900/70 p-4">
+                        <Link
+                          key={vehicle.id}
+                          href={`/vehicles/${vehicle.id}`}
+                          className="block rounded-2xl border border-white/10 bg-slate-900/70 p-4 transition hover:border-white/25"
+                        >
                           <p className="text-xs uppercase tracking-wide text-slate-400">
                             {vehicleTypeLabel(vehicle.type)}
                             {vehicle.plateNumber && ` · ${vehicle.plateNumber}`}
@@ -157,7 +161,7 @@ export default function DashboardPage() {
                               ? `Last: ${latest.title} · ${formatDate(latest.date)}`
                               : "No maintenance logged yet"}
                           </p>
-                        </div>
+                        </Link>
                       );
                     })}
                   </div>
