@@ -15,8 +15,10 @@ import {
   type Transaction,
 } from "@/lib/api";
 import { monthKey } from "@/lib/finance";
+import { REST_SLOT_COLOR, categoryColors, categoryOf } from "@/lib/insights";
 import AppNav from "@/app/components/AppNav";
 import ExportMenu from "@/app/components/ExportMenu";
+import Donut from "@/app/components/Donut";
 
 function formatMoney(amount: string | number, currency: string) {
   const value = Number(amount);
@@ -36,12 +38,45 @@ const MONTHS = [
 
 // Rows rendered at a time; "Show more" adds another batch.
 const PAGE_SIZE = 100;
+// Categories named in the "Where it went" legend before "N more".
+const LEGEND_TOP = 3;
 
 const selectClass =
   "rounded-xl border border-white/10 bg-slate-900 px-3 py-1.5 text-sm text-white outline-none focus:border-cyan-400 disabled:opacity-50";
 
 function formatDate(date: string) {
   return new Date(date).toLocaleDateString("en-MY", { day: "numeric", month: "short", year: "numeric" });
+}
+
+function formatTime(date: string) {
+  const d = new Date(date);
+  // Statement imports carry a date only (midnight); don't show a fake time.
+  if (d.getHours() === 0 && d.getMinutes() === 0) return null;
+  return d.toLocaleTimeString("en-MY", { hour: "numeric", minute: "2-digit" });
+}
+
+// Local calendar day, "YYYY-MM-DD".
+function dayKey(date: string | Date) {
+  const d = new Date(date);
+  return `${monthKey(d)}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function dayHeading(key: string) {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(y, m - 1, d)
+    .toLocaleDateString("en-MY", { weekday: "short", day: "numeric", month: "short", year: "numeric" })
+    .toUpperCase();
+}
+
+// Money in minus money out for a set of rows; transfers move money between
+// your own accounts, so they don't count.
+function netOf(txs: Transaction[]) {
+  return txs.reduce((s, tx) => s + (tx.type === "INCOME" ? 1 : tx.type === "EXPENSE" ? -1 : 0) * Number(tx.amount), 0);
+}
+
+function signed(value: number) {
+  const text = formatMoney(Math.abs(value), "MYR");
+  return value > 0.005 ? `+${text}` : value < -0.005 ? `-${text}` : text;
 }
 
 function Chip({
@@ -73,21 +108,43 @@ function Chip({
   );
 }
 
+// Small round icon for a row: the category's emoji, or a symbol for its type.
+function RowIcon({ tx }: { tx: Transaction }) {
+  const glyph = tx.category?.icon || (tx.type === "TRANSFER" ? "⇄" : tx.type === "INCOME" ? "↓" : "•");
+  return (
+    <span
+      aria-hidden
+      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-white/5 text-base text-slate-300"
+    >
+      {glyph}
+    </span>
+  );
+}
+
 export default function TransactionsPage() {
   const router = useRouter();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [ownerFirstName, setOwnerFirstName] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
 
-  // Filters: a bank (and optionally one of its accounts), a year and a month.
+  // Filters: a bank (and optionally one of its accounts), a year and a month,
+  // then search text, a category (from "Where it went") and a day (from the
+  // calendar), which only narrow the list.
   const [bank, setBank] = useState<string | null>(null);
   const [accountId, setAccountId] = useState<string | null>(null);
   const [year, setYear] = useState("");
   const [month, setMonth] = useState("");
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<string | null>(null);
+  const [day, setDay] = useState<string | null>(null);
+  const [showCalendar, setShowCalendar] = useState(false);
+  const [legendOpen, setLegendOpen] = useState(false);
+  const [legendHover, setLegendHover] = useState<string | null>(null);
   const [visible, setVisible] = useState(PAGE_SIZE);
 
   async function changeCategory(tx: Transaction, categoryId: string | null) {
@@ -151,7 +208,8 @@ export default function TransactionsPage() {
   useEffect(() => {
     async function load() {
       try {
-        await getMe();
+        const { user } = await getMe();
+        setOwnerFirstName(user.name.trim().split(/\s+/)[0]?.toUpperCase() ?? "");
         const [accountsRes, transactionsRes, categoriesRes] = await Promise.all([
           getAccounts(),
           getTransactions({ all: true }),
@@ -160,6 +218,14 @@ export default function TransactionsPage() {
         setAccounts(accountsRes.accounts);
         setTransactions(transactionsRes.transactions);
         setCategories(categoriesRes.categories);
+
+        // Links from other pages can open one account: /transactions?account=<id>.
+        const linked = new URLSearchParams(window.location.search).get("account");
+        const account = accountsRes.accounts.find((a) => a.id === linked);
+        if (account) {
+          setBank(account.institution?.trim() || account.name);
+          setAccountId(account.id);
+        }
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           router.push("/login");
@@ -173,6 +239,8 @@ export default function TransactionsPage() {
 
     load();
   }, [router]);
+
+  const colorOf = useMemo(() => categoryColors(transactions, ownerFirstName), [transactions, ownerFirstName]);
 
   const view = useMemo(() => {
     // A bank is the account's institution (its credit cards included); accounts
@@ -207,11 +275,20 @@ export default function TransactionsPage() {
     const monthsWithData = new Set(
       scoped.map((tx) => monthKey(new Date(tx.date))).filter((k) => k.startsWith(`${year}-`)).map((k) => k.slice(5))
     );
-    const filtered = scoped.filter((tx) => {
+    const inPeriod = scoped.filter((tx) => {
       if (!year) return true;
       const key = monthKey(new Date(tx.date));
       return month ? key === `${year}-${month}` : key.startsWith(`${year}-`);
     });
+
+    // Search matches the description, payee, category, account or amount.
+    const needle = query.trim().toLowerCase();
+    const filtered = needle
+      ? inPeriod.filter((tx) =>
+          [tx.description, tx.merchant, tx.category?.name, tx.account.name, tx.transferAccount?.name, Number(tx.amount).toFixed(2)]
+            .some((field) => field?.toLowerCase().includes(needle))
+        )
+      : inPeriod;
 
     // Money in / out of the accounts in view. With no bank picked that's income
     // vs spending; with one, transfers to or from outside it count too, and moves
@@ -232,37 +309,110 @@ export default function TransactionsPage() {
       }
     }
 
-    const balances = accounts.filter((a) => (accountId ? a.id === accountId : !bank || bankOf(a) === bank));
-    return { banks, bankAccounts, years, monthsWithData, filtered, moneyIn, moneyOut, balances };
-  }, [accounts, transactions, bank, accountId, year, month]);
+    // "Where it went": purchases by category. Categories with their own colour
+    // are named; the rest share one grey slice.
+    const byCategory = new Map<string, Transaction[]>();
+    for (const tx of filtered) {
+      if (tx.type !== "EXPENSE" || (scopeIds && !scopeIds.has(tx.account.id))) continue;
+      const name = categoryOf(tx);
+      byCategory.set(name, [...(byCategory.get(name) ?? []), tx]);
+    }
+    const spendCategories = [...byCategory]
+      .map(([name, txs]) => ({ name, value: txs.reduce((s, tx) => s + Number(tx.amount), 0), count: txs.length, color: colorOf(name) }))
+      .sort((a, b) => b.value - a.value);
+    const spent = spendCategories.reduce((s, c) => s + c.value, 0);
 
-  const shown = view.filtered.slice(0, visible);
-  const filtering = Boolean(bank || year);
+    const listed = filtered.filter(
+      (tx) =>
+        (!category || (tx.type === "EXPENSE" && categoryOf(tx) === category)) && (!day || dayKey(tx.date) === day)
+    );
+
+    const balances = accounts.filter((a) => (accountId ? a.id === accountId : !bank || bankOf(a) === bank));
+    return { banks, bankAccounts, years, monthsWithData, filtered, listed, moneyIn, moneyOut, balances, spendCategories, spent };
+  }, [accounts, transactions, bank, accountId, year, month, query, category, day, colorOf]);
+
+  // The calendar shows one month: the one picked, else the latest with data.
+  const calendarKey = useMemo(() => {
+    if (year && month) return `${year}-${month}`;
+    const latest = view.filtered.reduce((max, tx) => (tx.date > max ? tx.date : max), "");
+    return latest ? monthKey(new Date(latest)) : monthKey(new Date());
+  }, [year, month, view.filtered]);
+
+  const shown = view.listed.slice(0, visible);
+  const groups = useMemo(() => {
+    const out: { key: string; txs: Transaction[] }[] = [];
+    for (const tx of shown) {
+      const key = dayKey(tx.date);
+      const last = out[out.length - 1];
+      if (last && last.key === key) last.txs.push(tx);
+      else out.push({ key, txs: [tx] });
+    }
+    return out;
+  }, [shown]);
+  // A day's total covers all its rows, not just the ones shown so far.
+  const dayTotals = useMemo(() => {
+    const totals = new Map<string, Transaction[]>();
+    for (const tx of view.listed) totals.set(dayKey(tx.date), [...(totals.get(dayKey(tx.date)) ?? []), tx]);
+    return new Map([...totals].map(([k, txs]) => [k, netOf(txs)]));
+  }, [view.listed]);
+
+  const filtering = Boolean(bank || year || query || category || day);
   const shortName = (name: string) =>
     bank && name.toLowerCase().startsWith(bank.toLowerCase()) ? name.slice(bank.length).replace(/^[\s-]+/, "") || name : name;
 
+  function reset() {
+    setVisible(PAGE_SIZE);
+    setDay(null);
+  }
   function pickBank(next: string | null) {
     setBank(next);
     setAccountId(null);
-    setVisible(PAGE_SIZE);
+    reset();
   }
   function pickAccount(next: string | null) {
     setAccountId(next);
-    setVisible(PAGE_SIZE);
+    reset();
   }
   function pickYear(next: string) {
     setYear(next);
     setMonth("");
-    setVisible(PAGE_SIZE);
+    reset();
   }
   function pickMonth(next: string) {
     setMonth(next);
-    setVisible(PAGE_SIZE);
+    reset();
+  }
+  function pickPeriod(key: string) {
+    setYear(key.slice(0, 4));
+    setMonth(key.slice(5, 7));
+    reset();
   }
   function clearFilters() {
     pickBank(null);
     pickYear("");
+    setQuery("");
+    setCategory(null);
   }
+  function toggleCalendar() {
+    // The calendar works on one month; pin the filters to the one it shows.
+    if (!showCalendar && !(year && month)) pickPeriod(calendarKey);
+    if (showCalendar) setDay(null);
+    setShowCalendar((v) => !v);
+  }
+
+  const periodLabel =
+    year && month
+      ? new Date(Number(year), Number(month) - 1, 1).toLocaleDateString("en-MY", { month: "long", year: "numeric" })
+      : year || "All time";
+  const named = view.spendCategories.filter((c) => c.color);
+  const rest = view.spendCategories.filter((c) => !c.color);
+  const legendRows = legendOpen ? view.spendCategories : named.slice(0, LEGEND_TOP);
+  const hiddenCount = view.spendCategories.length - legendRows.length;
+  const hiddenShare = view.spent > 0 ? (view.spendCategories.filter((c) => !legendRows.includes(c)).reduce((s, c) => s + c.value, 0) / view.spent) * 100 : 0;
+  const segments = [
+    ...named.map((c) => ({ label: c.name, value: c.value, color: c.color! })),
+    ...(rest.length ? [{ label: rest.length === 1 ? rest[0].name : `${rest.length} other categories`, value: rest.reduce((s, c) => s + c.value, 0), color: REST_SLOT_COLOR }] : []),
+  ];
 
   return (
     <main className="min-h-screen bg-slate-950 px-4 pt-6 pb-tabbar text-white sm:px-6 lg:px-8">
@@ -272,7 +422,7 @@ export default function TransactionsPage() {
         <div className="mb-8 mt-8 flex flex-wrap items-center justify-between gap-4">
           <h1 className="text-2xl font-semibold">Transactions</h1>
           <div className="flex items-center gap-3">
-            <ExportMenu transactions={view.filtered} />
+            <ExportMenu transactions={view.listed} />
             <Link
               href="/transactions/new"
               className="rounded-full bg-gradient-to-r from-cyan-400 to-violet-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:scale-[1.02]"
@@ -302,8 +452,43 @@ export default function TransactionsPage() {
               ))}
             </div>
 
-            {/* Filters: bank chips, then that bank's accounts, then year / month. */}
+            {/* Filters: search, bank chips, that bank's accounts, then year / month. */}
             <section className="mb-4 space-y-3" aria-label="Filters">
+              <div className="flex items-center gap-2">
+                <label className="relative min-w-0 flex-1">
+                  <span className="sr-only">Search transactions</span>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden>
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="M20 20l-3.5-3.5" />
+                  </svg>
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(e) => {
+                      setQuery(e.target.value);
+                      setVisible(PAGE_SIZE);
+                    }}
+                    placeholder="Search payee, category, account or amount"
+                    className="w-full rounded-2xl border border-white/10 bg-white/5 py-2.5 pl-10 pr-4 text-sm text-white outline-none placeholder:text-slate-500 focus:border-cyan-400/60"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={toggleCalendar}
+                  aria-pressed={showCalendar}
+                  title={showCalendar ? "Hide the calendar" : "Show a calendar of the month"}
+                  className={`flex h-11 shrink-0 items-center gap-2 rounded-2xl border px-3.5 text-sm transition ${
+                    showCalendar ? "border-cyan-400 bg-cyan-400 font-semibold text-slate-950" : "border-white/10 bg-white/5 text-slate-200 hover:bg-white/10"
+                  }`}
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4" aria-hidden>
+                    <rect x="3" y="5" width="18" height="16" rx="2" />
+                    <path d="M16 3v4M8 3v4M3 10h18" />
+                  </svg>
+                  <span className="hidden sm:inline">Calendar</span>
+                </button>
+              </div>
+
               <div
                 role="group"
                 aria-label="Filter by bank"
@@ -386,38 +571,165 @@ export default function TransactionsPage() {
               </div>
             </section>
 
+            {showCalendar && (
+              <CalendarMonth
+                monthKey={calendarKey}
+                transactions={view.filtered}
+                selected={day}
+                onSelect={(next) => {
+                  setDay(next);
+                  setVisible(PAGE_SIZE);
+                }}
+                onMonth={pickPeriod}
+              />
+            )}
+
+            {/* Where it went: purchases by category, then money in / out / net. */}
+            {view.filtered.length > 0 && (
+              <section className="mb-4 rounded-[2rem] border border-white/10 bg-white/5 p-4 sm:p-6" aria-label="Where it went">
+                <div className="flex items-baseline justify-between gap-3">
+                  <h2 className="font-semibold text-white">Where it went</h2>
+                  <p className="text-xs text-slate-400">{periodLabel}</p>
+                </div>
+                {view.spent > 0 ? (
+                  <div className="mt-4 flex flex-col items-center gap-5 sm:flex-row sm:items-center sm:gap-8">
+                    <Donut segments={segments} centerLabel="Spent" active={legendHover} />
+                    <ul className="w-full min-w-0 flex-1 space-y-1">
+                      {legendRows.map((c) => {
+                        const active = category === c.name;
+                        return (
+                          <li key={c.name}>
+                            <button
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => {
+                                setCategory(active ? null : c.name);
+                                setVisible(PAGE_SIZE);
+                              }}
+                              onPointerEnter={() => setLegendHover(c.color ? c.name : rest.length === 1 ? rest[0].name : `${rest.length} other categories`)}
+                              onPointerLeave={() => setLegendHover(null)}
+                              className={`flex w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left text-sm transition ${
+                                active ? "bg-white/10" : "hover:bg-white/5"
+                              }`}
+                            >
+                              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: c.color ?? REST_SLOT_COLOR }} aria-hidden />
+                              <span className="min-w-0 flex-1 truncate text-slate-200">{c.name}</span>
+                              <span className="shrink-0 tabular-nums text-slate-400">{formatMoney(c.value, "MYR")}</span>
+                              <span className="w-12 shrink-0 text-right tabular-nums text-slate-300">
+                                {view.spent > 0 ? `${Math.round((c.value / view.spent) * 100)}%` : ""}
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                      {(hiddenCount > 0 || legendOpen) && (
+                        <li>
+                          <button
+                            type="button"
+                            onClick={() => setLegendOpen((v) => !v)}
+                            aria-expanded={legendOpen}
+                            className="flex w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left text-sm text-slate-300 hover:bg-white/5"
+                          >
+                            <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: REST_SLOT_COLOR }} aria-hidden />
+                            <span className="flex-1">{legendOpen ? "Show fewer" : `${hiddenCount} more`}</span>
+                            {!legendOpen && <span className="w-12 shrink-0 text-right tabular-nums">{Math.round(hiddenShare)}%</span>}
+                          </button>
+                        </li>
+                      )}
+                    </ul>
+                  </div>
+                ) : (
+                  <p className="py-4 text-sm text-slate-400">No purchases here.</p>
+                )}
+                <dl className="mt-5 grid grid-cols-3 gap-2 border-t border-white/10 pt-4 text-center">
+                  <div>
+                    <dt className="text-xs text-slate-400">In</dt>
+                    <dd className="mt-0.5 font-semibold tabular-nums text-emerald-400 sm:text-lg">{formatMoney(view.moneyIn, "MYR")}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-slate-400">Out</dt>
+                    <dd className="mt-0.5 font-semibold tabular-nums text-rose-400 sm:text-lg">{formatMoney(view.moneyOut, "MYR")}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-slate-400">Net</dt>
+                    <dd className="mt-0.5 font-semibold tabular-nums text-white sm:text-lg">{signed(view.moneyIn - view.moneyOut)}</dd>
+                  </div>
+                </dl>
+              </section>
+            )}
+
+            {/* What's narrowing the list beyond the filters above. */}
+            {(category || day) && (
+              <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+                <span className="text-slate-400">Showing</span>
+                {category && (
+                  <button
+                    type="button"
+                    onClick={() => setCategory(null)}
+                    className="rounded-full border border-cyan-400/50 bg-cyan-400/10 px-3 py-1 text-cyan-200 hover:bg-cyan-400/20"
+                    aria-label={`Stop showing only ${category}`}
+                  >
+                    {category} purchases ×
+                  </button>
+                )}
+                {day && (
+                  <button
+                    type="button"
+                    onClick={() => setDay(null)}
+                    className="rounded-full border border-cyan-400/50 bg-cyan-400/10 px-3 py-1 text-cyan-200 hover:bg-cyan-400/20"
+                    aria-label="Show every day"
+                  >
+                    {dayHeading(day)} ×
+                  </button>
+                )}
+              </div>
+            )}
+
             <div className="overflow-hidden rounded-[2rem] border border-white/10 bg-white/5">
               {transactions.length === 0 ? (
                 <p className="p-8 text-center text-slate-400">
                   No transactions yet. Add your first one to get started.
                 </p>
-              ) : view.filtered.length === 0 ? (
+              ) : view.listed.length === 0 ? (
                 <p className="p-8 text-center text-slate-400">No transactions match these filters.</p>
               ) : (
                 <>
-                  {/* Phones: one card per transaction. */}
-                  <ul className="divide-y divide-white/10 md:hidden">
-                    {shown.map((tx) => (
-                      <li key={tx.id} className="px-4 py-3.5">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <p className="truncate font-medium text-white">{primaryText(tx)}</p>
-                            <p className="truncate text-xs text-slate-400">
-                              {formatDate(tx.date)} · {tx.account.name}
-                              {tx.type === "TRANSFER" && tx.transferAccount ? ` → ${tx.transferAccount.name}` : ""}
-                            </p>
-                          </div>
-                          {amount(tx)}
-                        </div>
-                        <div className="mt-2 flex items-center gap-2">
-                          <span className="text-xs uppercase tracking-wide text-slate-500">{TYPE_LABELS[tx.type]}</span>
-                          {categoryControl(tx, "min-w-0 flex-1")}
-                        </div>
-                      </li>
+                  {/* Phones: one card per transaction, grouped by day. */}
+                  <div className="md:hidden">
+                    {groups.map((g) => (
+                      <section key={g.key} aria-label={dayHeading(g.key)}>
+                        <h3 className="flex items-center justify-between border-b border-white/10 bg-white/[0.03] px-4 py-2 text-xs font-medium tracking-wide text-slate-400">
+                          <span>{dayHeading(g.key)}</span>
+                          <DayNet value={dayTotals.get(g.key) ?? 0} />
+                        </h3>
+                        <ul className="divide-y divide-white/10">
+                          {g.txs.map((tx) => (
+                            <li key={tx.id} className="px-4 py-3.5">
+                              <div className="flex items-start gap-3">
+                                <RowIcon tx={tx} />
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-start justify-between gap-3">
+                                    <p className="truncate font-medium text-white">{primaryText(tx)}</p>
+                                    {amount(tx)}
+                                  </div>
+                                  <p className="truncate text-xs text-slate-400">
+                                    {[tx.category?.name ?? TYPE_LABELS[tx.type], formatTime(tx.date), tx.account.name].filter(Boolean).join(" · ")}
+                                    {tx.type === "TRANSFER" && tx.transferAccount ? ` → ${tx.transferAccount.name}` : ""}
+                                  </p>
+                                  <div className="mt-2 flex items-center gap-2">
+                                    <span className="text-xs uppercase tracking-wide text-slate-500">{TYPE_LABELS[tx.type]}</span>
+                                    {categoryControl(tx, "min-w-0 flex-1")}
+                                  </div>
+                                </div>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
                     ))}
-                  </ul>
+                  </div>
 
-                  {/* Larger screens: the full table. */}
+                  {/* Larger screens: the full table, a heading row per day. */}
                   <div className="hidden overflow-x-auto md:block">
                     <table className="w-full text-left text-sm">
                       <thead className="border-b border-white/10 text-xs uppercase tracking-wide text-slate-400">
@@ -428,46 +740,56 @@ export default function TransactionsPage() {
                           <th className="px-6 py-3 font-medium">Account</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-white/10">
-                        {shown.map((tx) => {
-                          const secondary = tx.description && tx.merchant ? tx.merchant : null;
-                          return (
-                            <tr key={tx.id} className="align-top">
-                              <td className="px-6 py-4 text-right">{amount(tx)}</td>
-                              <td className="px-6 py-4">
-                                <p className="font-medium text-white">{primaryText(tx)}</p>
-                                <p className="text-xs text-slate-400">
-                                  {secondary ? `${secondary} · ` : ""}
-                                  {formatDate(tx.date)}
-                                </p>
-                              </td>
-                              <td className="px-6 py-4">
-                                <p className="mb-1 text-xs uppercase tracking-wide text-slate-400">{TYPE_LABELS[tx.type]}</p>
-                                {categoryControl(tx)}
-                              </td>
-                              <td className="px-6 py-4 text-slate-300">
-                                {tx.account.name}
-                                {tx.type === "TRANSFER" && tx.transferAccount && (
-                                  <span className="block text-xs text-slate-400">→ {tx.transferAccount.name}</span>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
+                      {groups.map((g) => (
+                        <tbody key={g.key} className="divide-y divide-white/10 border-b border-white/10">
+                          <tr className="bg-white/[0.03]">
+                            <th colSpan={4} scope="colgroup" className="px-6 py-2 text-xs font-medium tracking-wide text-slate-400">
+                              <span className="flex items-center justify-between">
+                                <span>{dayHeading(g.key)}</span>
+                                <DayNet value={dayTotals.get(g.key) ?? 0} />
+                              </span>
+                            </th>
+                          </tr>
+                          {g.txs.map((tx) => {
+                            const secondary = tx.description && tx.merchant ? tx.merchant : null;
+                            return (
+                              <tr key={tx.id} className="align-top">
+                                <td className="px-6 py-4 text-right">{amount(tx)}</td>
+                                <td className="px-6 py-4">
+                                  <p className="font-medium text-white">{primaryText(tx)}</p>
+                                  <p className="text-xs text-slate-400">
+                                    {secondary ? `${secondary} · ` : ""}
+                                    {formatDate(tx.date)}
+                                  </p>
+                                </td>
+                                <td className="px-6 py-4">
+                                  <p className="mb-1 text-xs uppercase tracking-wide text-slate-400">{TYPE_LABELS[tx.type]}</p>
+                                  {categoryControl(tx)}
+                                </td>
+                                <td className="px-6 py-4 text-slate-300">
+                                  {tx.account.name}
+                                  {tx.type === "TRANSFER" && tx.transferAccount && (
+                                    <span className="block text-xs text-slate-400">→ {tx.transferAccount.name}</span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      ))}
                     </table>
                   </div>
 
-                  {view.filtered.length > shown.length && (
+                  {view.listed.length > shown.length && (
                     <div className="border-t border-white/10 p-4 text-center">
                       <button
                         type="button"
                         onClick={() => setVisible((v) => v + PAGE_SIZE)}
                         className="rounded-full border border-white/10 px-4 py-2 text-sm text-slate-200 hover:bg-white/10"
                       >
-                        Show {Math.min(PAGE_SIZE, view.filtered.length - shown.length)} more
+                        Show {Math.min(PAGE_SIZE, view.listed.length - shown.length)} more
                         <span className="ml-1.5 text-slate-400">
-                          ({(view.filtered.length - shown.length).toLocaleString("en-MY")} left)
+                          ({(view.listed.length - shown.length).toLocaleString("en-MY")} left)
                         </span>
                       </button>
                     </div>
@@ -479,5 +801,98 @@ export default function TransactionsPage() {
         )}
       </div>
     </main>
+  );
+}
+
+function DayNet({ value }: { value: number }) {
+  if (Math.abs(value) < 0.005) return <span className="tabular-nums text-slate-500">RM 0.00</span>;
+  return <span className={`tabular-nums ${value > 0 ? "text-emerald-400" : "text-rose-400"}`}>{signed(value)}</span>;
+}
+
+// A month as a calendar: each day shows what went out (and came in). Pick a
+// day to list only its transactions.
+function CalendarMonth({
+  monthKey: key,
+  transactions,
+  selected,
+  onSelect,
+  onMonth,
+}: {
+  monthKey: string;
+  transactions: Transaction[];
+  selected: string | null;
+  onSelect: (day: string | null) => void;
+  onMonth: (key: string) => void;
+}) {
+  const [y, m] = key.split("-").map(Number);
+  const first = new Date(y, m - 1, 1);
+  const daysInMonth = new Date(y, m, 0).getDate();
+  // Weeks start on Monday.
+  const lead = (first.getDay() + 6) % 7;
+  const todayKey = dayKey(new Date());
+  const shift = (delta: number) => onMonth(monthKey(new Date(y, m - 1 + delta, 1)));
+
+  const byDay = new Map<string, { out: number; in: number; count: number }>();
+  for (const tx of transactions) {
+    const k = dayKey(tx.date);
+    if (!k.startsWith(key)) continue;
+    const entry = byDay.get(k) ?? { out: 0, in: 0, count: 0 };
+    if (tx.type === "EXPENSE") entry.out += Number(tx.amount);
+    if (tx.type === "INCOME") entry.in += Number(tx.amount);
+    entry.count++;
+    byDay.set(k, entry);
+  }
+  const maxOut = Math.max(...[...byDay.values()].map((d) => d.out), 0);
+  const compact = (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(1).replace(/\.0$/, "")}k` : v >= 100 ? Math.round(v).toString() : v.toFixed(v % 1 ? 2 : 0));
+
+  return (
+    <section className="mb-4 rounded-[2rem] border border-white/10 bg-white/5 p-4 sm:p-6" aria-label="Calendar">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <button type="button" onClick={() => shift(-1)} aria-label="Previous month" className="rounded-full px-3 py-1 text-slate-300 hover:bg-white/10 hover:text-white">
+          ‹
+        </button>
+        <h2 className="font-semibold">{first.toLocaleDateString("en-MY", { month: "long", year: "numeric" })}</h2>
+        <button type="button" onClick={() => shift(1)} aria-label="Next month" className="rounded-full px-3 py-1 text-slate-300 hover:bg-white/10 hover:text-white">
+          ›
+        </button>
+      </div>
+      <div className="grid grid-cols-7 gap-1 text-center text-[11px] uppercase tracking-wide text-slate-500" aria-hidden>
+        {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
+          <span key={d}>{d}</span>
+        ))}
+      </div>
+      <div className="mt-1 grid grid-cols-7 gap-1">
+        {Array.from({ length: lead }, (_, i) => (
+          <span key={`lead-${i}`} />
+        ))}
+        {Array.from({ length: daysInMonth }, (_, i) => {
+          const d = i + 1;
+          const k = `${key}-${String(d).padStart(2, "0")}`;
+          const entry = byDay.get(k);
+          const isSelected = selected === k;
+          // Shade by what went out that day, so heavy days stand out.
+          const heat = entry && maxOut > 0 ? 0.08 + (entry.out / maxOut) * 0.3 : 0;
+          return (
+            <button
+              key={k}
+              type="button"
+              disabled={!entry}
+              onClick={() => onSelect(isSelected ? null : k)}
+              aria-pressed={isSelected}
+              aria-label={`${dayHeading(k)}: ${entry ? `out ${formatMoney(entry.out, "MYR")}, in ${formatMoney(entry.in, "MYR")}` : "nothing"}`}
+              className={`flex min-h-14 flex-col items-center justify-start rounded-xl border px-0.5 py-1.5 text-xs transition sm:min-h-16 ${
+                isSelected ? "border-cyan-400 ring-1 ring-cyan-400" : "border-transparent"
+              } ${entry ? "hover:border-white/20" : "opacity-50"}`}
+              style={heat ? { background: `rgba(230, 103, 103, ${heat})` } : undefined}
+            >
+              <span className={`font-medium ${k === todayKey ? "rounded-full bg-cyan-400 px-1.5 text-slate-950" : "text-slate-200"}`}>{d}</span>
+              {entry && entry.out > 0 && <span className="mt-0.5 tabular-nums text-[10px] text-rose-300 sm:text-[11px]">-{compact(entry.out)}</span>}
+              {entry && entry.in > 0 && <span className="tabular-nums text-[10px] text-emerald-300 sm:text-[11px]">+{compact(entry.in)}</span>}
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-3 text-xs text-slate-400">Each day shows money out (red) and in (green), in RM. Darker days spent more. Pick a day to list only its transactions.</p>
+    </section>
   );
 }

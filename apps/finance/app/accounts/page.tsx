@@ -1,14 +1,59 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ApiError, createAccount, getAccounts, getMe, type Account, type AccountType } from "@/lib/api";
+import {
+  ApiError,
+  createAccount,
+  getAccounts,
+  getMe,
+  getTransactions,
+  type Account,
+  type AccountType,
+  type Transaction,
+} from "@/lib/api";
+import { displayPayee, isLockedSavings, monthKey } from "@/lib/finance";
 import AppNav from "@/app/components/AppNav";
 
 const ACCOUNT_TYPES: AccountType[] = ["CHECKING", "SAVINGS", "CASH", "CREDIT_CARD", "INVESTMENT", "LOAN", "OTHER"];
 
 // Money owed rather than held; subtracted from net worth.
 const LIABILITY_TYPES: AccountType[] = ["CREDIT_CARD", "LOAN"];
+
+// Card colours per bank (a plain gradient, no logos); anything else gets a
+// neutral slate card. Text on the cards is always white.
+const BANK_GRADIENTS: { match: RegExp; from: string; to: string }[] = [
+  { match: /maybank/i, from: "#b98a00", to: "#5c4300" },
+  { match: /rhb/i, from: "#1f5fbf", to: "#0b2a5c" },
+  { match: /aeon/i, from: "#a0267e", to: "#4a0f3a" },
+  { match: /muamalat/i, from: "#8a1538", to: "#3d0718" },
+  { match: /touch ?'?n ?go|tng/i, from: "#1257c4", to: "#062b66" },
+  { match: /kwsp|epf/i, from: "#1d4f8c", to: "#0a2142" },
+  { match: /tabung haji/i, from: "#13804a", to: "#063d22" },
+  { match: /cash/i, from: "#3f6f3a", to: "#1b331a" },
+];
+
+function gradientFor(account: Account) {
+  const name = `${account.institution ?? ""} ${account.name}`;
+  const hit = BANK_GRADIENTS.find((g) => g.match.test(name));
+  const [from, to] = hit ? [hit.from, hit.to] : ["#334155", "#0f172a"];
+  return `linear-gradient(135deg, ${from} 0%, ${to} 100%)`;
+}
+
+// A pot is a named sub-account ("AEON Bank - Emergency fund"), not the bank's
+// main account.
+const isPot = (a: Account) =>
+  a.type === "SAVINGS" && !isLockedSavings(a) && / - /.test(a.name) && !/savings account|current account|master|main/i.test(a.name);
+
+const GROUPS: { id: string; label: string; test: (a: Account) => boolean }[] = [
+  { id: "pots", label: "Savings pots", test: isPot },
+  { id: "spend", label: "Everyday", test: (a) => ["CHECKING", "CASH", "OTHER", "SAVINGS"].includes(a.type) && !isLockedSavings(a) },
+  { id: "cards", label: "Cards & loans", test: (a) => LIABILITY_TYPES.includes(a.type) },
+  { id: "locked", label: "Retirement & Tabung Haji", test: (a) => isLockedSavings(a) },
+];
+
+const RENDER_ORDER = ["spend", "pots", "cards", "locked"];
 
 function formatMoney(amount: number, currency: string) {
   return new Intl.NumberFormat("en-MY", { style: "currency", currency }).format(amount);
@@ -18,14 +63,23 @@ function formatType(type: AccountType) {
   return type.replace("_", " ");
 }
 
+function shortDate(date: string) {
+  return new Date(date).toLocaleDateString("en-MY", { day: "numeric", month: "short", year: "numeric" });
+}
+
 const inputClass =
   "w-full rounded-xl border border-white/10 bg-slate-900/70 px-4 py-2.5 text-sm text-white outline-none focus:border-cyan-400/50";
+
+const HIDE_KEY = "finance:hide-balances";
 
 export default function AccountsPage() {
   const router = useRouter();
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [hidden, setHidden] = useState(false);
 
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState("");
@@ -36,11 +90,14 @@ export default function AccountsPage() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    setHidden(localStorage.getItem(HIDE_KEY) === "1");
+
     async function load() {
       try {
         await getMe();
-        const res = await getAccounts();
+        const [res, txRes] = await Promise.all([getAccounts(), getTransactions({ all: true }).catch(() => null)]);
         setAccounts(res.accounts);
+        setTransactions(txRes?.transactions ?? []);
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           router.push("/login");
@@ -55,7 +112,15 @@ export default function AccountsPage() {
     load();
   }, [router]);
 
+  function toggleHidden() {
+    setHidden((v) => {
+      localStorage.setItem(HIDE_KEY, v ? "0" : "1");
+      return !v;
+    });
+  }
+
   const primaryCurrency = accounts[0]?.currency ?? "MYR";
+  const money = (value: number, currency = primaryCurrency) => (hidden ? "RM ••••" : formatMoney(value, currency));
 
   const totals = useMemo(() => {
     let assets = 0;
@@ -67,6 +132,39 @@ export default function AccountsPage() {
     });
     return { assets, liabilities, net: assets - liabilities };
   }, [accounts]);
+
+  // This month's money in and out of each account, transfers included, plus
+  // its latest transactions.
+  const activity = useMemo(() => {
+    const nowKey = monthKey(new Date());
+    const out = new Map<string, { in: number; out: number; recent: Transaction[]; count: number }>();
+    const entry = (id: string) => {
+      const e = out.get(id) ?? { in: 0, out: 0, recent: [], count: 0 };
+      out.set(id, e);
+      return e;
+    };
+    const sorted = [...transactions].sort((a, b) => b.date.localeCompare(a.date));
+    for (const tx of sorted) {
+      const amt = Number(tx.amount);
+      const thisMonth = monthKey(new Date(tx.date)) === nowKey;
+      const from = entry(tx.account.id);
+      from.count++;
+      if (from.recent.length < 5) from.recent.push(tx);
+      if (thisMonth) {
+        if (tx.type === "INCOME") from.in += amt;
+        else from.out += amt;
+      }
+      if (tx.type === "TRANSFER" && tx.transferAccount) {
+        const to = entry(tx.transferAccount.id);
+        to.count++;
+        if (to.recent.length < 5) to.recent.push(tx);
+        if (thisMonth) to.in += amt;
+      }
+    }
+    return out;
+  }, [transactions]);
+
+  const selected = accounts.find((a) => a.id === selectedId) ?? null;
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -99,12 +197,28 @@ export default function AccountsPage() {
 
         <div className="mb-8 mt-8 flex flex-wrap items-center justify-between gap-4">
           <h1 className="text-2xl font-semibold">Accounts</h1>
-          <button
-            onClick={() => setShowForm((v) => !v)}
-            className="rounded-full bg-gradient-to-r from-cyan-400 to-violet-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:scale-[1.02]"
-          >
-            {showForm ? "Cancel" : "+ Add Account"}
-          </button>
+          <div className="flex items-center gap-2">
+            {/* Hides every amount on the page, for checking balances in public. */}
+            <button
+              type="button"
+              onClick={toggleHidden}
+              aria-pressed={hidden}
+              className="flex items-center gap-2 rounded-full border border-white/10 px-4 py-2.5 text-sm text-slate-200 transition hover:bg-white/10"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4" aria-hidden>
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+                <circle cx="12" cy="12" r="3" />
+                {hidden && <path d="M4 4l16 16" />}
+              </svg>
+              {hidden ? "Show balances" : "Hide balances"}
+            </button>
+            <button
+              onClick={() => setShowForm((v) => !v)}
+              className="rounded-full bg-gradient-to-r from-cyan-400 to-violet-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:scale-[1.02]"
+            >
+              {showForm ? "Cancel" : "+ Add Account"}
+            </button>
+          </div>
         </div>
 
         {showForm && (
@@ -168,19 +282,15 @@ export default function AccountsPage() {
             <div className="mb-8 grid gap-4 sm:grid-cols-3">
               <div className="rounded-3xl border border-white/10 bg-white/5 p-5">
                 <p className="text-xs uppercase tracking-wide text-slate-400">Assets</p>
-                <p className="mt-2 text-2xl font-semibold text-emerald-400">
-                  {formatMoney(totals.assets, primaryCurrency)}
-                </p>
+                <p className="mt-2 text-2xl font-semibold text-emerald-400">{money(totals.assets)}</p>
               </div>
               <div className="rounded-3xl border border-white/10 bg-white/5 p-5">
                 <p className="text-xs uppercase tracking-wide text-slate-400">Liabilities</p>
-                <p className="mt-2 text-2xl font-semibold text-rose-400">
-                  {formatMoney(totals.liabilities, primaryCurrency)}
-                </p>
+                <p className="mt-2 text-2xl font-semibold text-rose-400">{money(totals.liabilities)}</p>
               </div>
               <div className="rounded-3xl border border-white/10 bg-white/5 p-5">
                 <p className="text-xs uppercase tracking-wide text-slate-400">Net Worth</p>
-                <p className="mt-2 text-2xl font-semibold">{formatMoney(totals.net, primaryCurrency)}</p>
+                <p className="mt-2 text-2xl font-semibold">{money(totals.net)}</p>
               </div>
             </div>
 
@@ -189,26 +299,162 @@ export default function AccountsPage() {
                 No accounts yet. Add your first one to get started.
               </div>
             ) : (
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {accounts.map((account) => (
-                  <div key={account.id} className="rounded-[2rem] border border-white/10 bg-white/5 p-4 sm:p-6">
-                    <p className="text-xs uppercase tracking-wide text-slate-400">{formatType(account.type)}</p>
-                    <p className="mt-1 font-medium text-white">{account.name}</p>
-                    {account.institution && <p className="text-sm text-slate-400">{account.institution}</p>}
-                    <p
-                      className={`mt-4 text-2xl font-semibold ${
-                        LIABILITY_TYPES.includes(account.type) ? "text-rose-400" : "text-white"
-                      }`}
-                    >
-                      {formatMoney(Number(account.balance), account.currency)}
-                    </p>
-                  </div>
-                ))}
+              <div className="space-y-8">
+                {RENDER_ORDER.map((id) => {
+                  const group = GROUPS.find((g) => g.id === id)!;
+                  // Each account sits in the first group that claims it.
+                  const list = accounts.filter((a) => group.test(a) && !GROUPS.slice(0, GROUPS.indexOf(group)).some((g) => g.test(a)));
+                  if (!list.length) return null;
+                  const groupTotal = list.reduce((s, a) => s + Number(a.balance), 0);
+                  return (
+                    <section key={group.id} aria-label={group.label}>
+                      <div className="mb-3 flex items-baseline justify-between gap-3">
+                        <h2 className="font-semibold">{group.label}</h2>
+                        <p className="text-sm tabular-nums text-slate-400">{money(groupTotal)}</p>
+                      </div>
+                      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        {list.map((account) => (
+                          <AccountCard
+                            key={account.id}
+                            account={account}
+                            activity={activity.get(account.id)}
+                            money={money}
+                            selected={selectedId === account.id}
+                            onSelect={() => setSelectedId(selectedId === account.id ? null : account.id)}
+                          />
+                        ))}
+                      </div>
+                      {selected && list.includes(selected) && (
+                        <RecentActivity account={selected} txs={activity.get(selected.id)?.recent ?? []} money={money} />
+                      )}
+                    </section>
+                  );
+                })}
               </div>
             )}
           </>
         )}
       </div>
     </main>
+  );
+}
+
+function AccountCard({
+  account,
+  activity,
+  money,
+  selected,
+  onSelect,
+}: {
+  account: Account;
+  activity?: { in: number; out: number; count: number };
+  money: (value: number, currency?: string) => string;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const liability = LIABILITY_TYPES.includes(account.type);
+  const value = Number(account.balance);
+  const bank = account.institution?.trim() || formatType(account.type);
+  const shortName =
+    account.institution && account.name.toLowerCase().startsWith(account.institution.toLowerCase())
+      ? account.name.slice(account.institution.length).replace(/^[\s-]+/, "") || account.name
+      : account.name;
+
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-expanded={selected}
+      className={`relative flex min-h-48 flex-col justify-between overflow-hidden rounded-[1.75rem] p-5 text-left shadow-xl shadow-black/20 outline-none transition hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+        selected ? "ring-2 ring-cyan-400" : ""
+      }`}
+      style={{ background: gradientFor(account), color: "#fff" }}
+    >
+      {/* Brushed sheen */}
+      <span aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(115deg,rgba(255,255,255,0.18)_0%,rgba(255,255,255,0)_40%)]" />
+      <span className="relative flex items-start justify-between gap-3">
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-semibold" style={{ color: "#fff" }}>{bank}</span>
+          <span className="block truncate text-xs" style={{ color: "rgba(255,255,255,0.75)" }} title={account.name}>
+            {shortName}
+          </span>
+        </span>
+        <span className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide" style={{ background: "rgba(0,0,0,0.25)", color: "#fff" }}>
+          {formatType(account.type)}
+        </span>
+      </span>
+
+      <span className="relative mt-4 block">
+        <span className="block text-xs" style={{ color: "rgba(255,255,255,0.75)" }}>{liability ? "Owed" : "Balance"}</span>
+        <span className="block text-3xl font-semibold tabular-nums tracking-tight" style={{ color: "#fff" }}>
+          {money(liability ? Math.abs(value) : value, account.currency)}
+        </span>
+      </span>
+
+      <span className="relative mt-4 grid grid-cols-2 gap-3 border-t pt-3 text-xs" style={{ borderColor: "rgba(255,255,255,0.2)" }}>
+        <span>
+          <span className="block" style={{ color: "rgba(255,255,255,0.7)" }}>In this month</span>
+          <span className="block font-semibold tabular-nums" style={{ color: "#fff" }}>{money(activity?.in ?? 0, account.currency)}</span>
+        </span>
+        <span className="border-l pl-3" style={{ borderColor: "rgba(255,255,255,0.2)" }}>
+          <span className="block" style={{ color: "rgba(255,255,255,0.7)" }}>Out this month</span>
+          <span className="block font-semibold tabular-nums" style={{ color: "#fff" }}>{money(activity?.out ?? 0, account.currency)}</span>
+        </span>
+      </span>
+    </button>
+  );
+}
+
+function RecentActivity({
+  account,
+  txs,
+  money,
+}: {
+  account: Account;
+  txs: Transaction[];
+  money: (value: number, currency?: string) => string;
+}) {
+  return (
+    <div className="mt-4 rounded-[2rem] border border-white/10 bg-white/5 p-4 sm:p-6">
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <h3 className="min-w-0 truncate font-semibold">Recent · {account.name}</h3>
+        <Link href={`/transactions?account=${account.id}`} className="shrink-0 text-sm text-cyan-300 hover:underline">
+          See all
+        </Link>
+      </div>
+      {txs.length === 0 ? (
+        <p className="py-4 text-sm text-slate-400">No transactions yet.</p>
+      ) : (
+        <ul className="divide-y divide-white/10">
+          {txs.map((tx) => {
+            const incoming = tx.type === "INCOME" || (tx.type === "TRANSFER" && tx.transferAccount?.id === account.id);
+            const label =
+              tx.type === "TRANSFER"
+                ? `${tx.account.name} → ${tx.transferAccount?.name ?? ""}`
+                : displayPayee(tx) || tx.category?.name || tx.type;
+            return (
+              <li key={tx.id} className="flex items-center gap-3 py-3">
+                <span
+                  aria-hidden
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-white/5 text-slate-300"
+                >
+                  {tx.category?.icon || (tx.type === "TRANSFER" ? "⇄" : incoming ? "↓" : "•")}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium text-white">{label}</span>
+                  <span className="block truncate text-xs text-slate-400">
+                    {tx.category?.name ?? (tx.type === "TRANSFER" ? "Transfer" : "Uncategorized")} · {shortDate(tx.date)}
+                  </span>
+                </span>
+                <span className={`shrink-0 text-sm font-semibold tabular-nums ${incoming ? "text-emerald-400" : tx.type === "TRANSFER" ? "text-slate-200" : "text-rose-400"}`}>
+                  {incoming ? "+" : "-"}
+                  {money(Number(tx.amount), tx.currency)}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }

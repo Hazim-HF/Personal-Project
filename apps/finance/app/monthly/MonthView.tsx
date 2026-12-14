@@ -3,15 +3,8 @@
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { type Account, type Budget, type SavingsGoal, type Transaction } from "@/lib/api";
-import {
-  classifyExpense,
-  displayPayee,
-  isLockedSavings,
-  isOwnTransfer,
-  isRefund,
-  merchantName,
-  monthKey,
-} from "@/lib/finance";
+import { isLockedSavings, isOwnTransfer, isRefund, monthKey } from "@/lib/finance";
+import { categoryOf, detectBills, findLoans, ordinal, sum } from "@/lib/insights";
 import { COLORS, ChartCard, ColumnChart, formatRM } from "@/app/dashboard/charts";
 import { Bar, Empty, Panel, keyOf, monthName, shiftMonth } from "./monthParts";
 import SavingsGoals from "./SavingsGoals";
@@ -21,40 +14,12 @@ import { type Drilldown } from "@/app/dashboard/TransactionsModal";
 // daily spending and the tables behind them. KWSP & Tabung Haji are left out
 // (money you can't spend), as are moves between your own accounts.
 
-// Categories that vary from week to week, so they're never treated as bills.
-const VARIABLE_CATEGORIES = new Set(["Food & Dining", "Groceries", "Transport", "Entertainment"]);
 // Savings target: the "20" of the 50/30/20 rule the budget templates start from.
 const SAVINGS_TARGET = 0.2;
-const LOAN_OUT = /loan to ([^)]+)\)/i;
-const LOAN_BACK = /loan repayment from ([^)]+)\)/i;
-
-const categoryOf = (tx: Transaction) => classifyExpense(tx).category ?? "Uncategorized";
-const sum = (txs: Transaction[]) => txs.reduce((s, tx) => s + Number(tx.amount), 0);
-
-function ordinal(n: number) {
-  const s = n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th";
-  return `${n}${s}`;
-}
-
-function median(values: number[]) {
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
-}
 
 function shortDate(date: string) {
   return new Date(date).toLocaleDateString("en-MY", { day: "numeric", month: "short" });
 }
-
-type Bill = {
-  label: string;
-  latest: string;
-  usualAmount: number;
-  usualDay: number;
-  paid: Transaction[];
-  history: Transaction[];
-};
-
-type Loan = { name: string; lent: number; repaid: number; txs: Transaction[] };
 
 export default function MonthView({
   accounts,
@@ -148,44 +113,30 @@ export default function MonthView({
     const days = Array.from({ length: lastDay }, (_, i) => i + 1);
     const dayTxs = days.map((d) => cur.expenses.filter((tx) => new Date(tx.date).getDate() === d));
 
-    // Bills: payees paid about once a month, a steady amount, in at least 3 of
-    // the 6 months before, and still going (paid in one of the last 2).
-    const windowKeys = [1, 2, 3, 4, 5, 6].map((d) => shiftMonth(month, -d));
-    const recentKeys = windowKeys.slice(0, 2);
-    const byPayee = new Map<string, Transaction[]>();
-    for (const tx of spendable) {
-      if (tx.type !== "EXPENSE") continue;
-      const k = keyOf(tx);
-      if (k !== month && !windowKeys.includes(k)) continue;
-      const payee = merchantName(tx, ownerFirstName);
-      byPayee.set(payee, [...(byPayee.get(payee) ?? []), tx]);
-    }
-    const bills: Bill[] = [];
-    for (const [label, txs] of byPayee) {
-      const history = txs.filter((tx) => keyOf(tx) !== month);
-      const months = new Set(history.map(keyOf));
-      if (months.size < 3 || !recentKeys.some((k) => months.has(k))) continue;
-      if (history.length / months.size > 1.5) continue;
-      const amounts = history.map((tx) => Number(tx.amount));
-      const usualAmount = median(amounts);
-      if (usualAmount < 10) continue;
-      const steady = amounts.filter((a) => Math.abs(a - usualAmount) <= Math.max(0.25 * usualAmount, 5)).length;
-      if (steady / amounts.length < 0.6) continue;
-      const latestTx = [...history].sort((a, b) => b.date.localeCompare(a.date))[0];
-      if (VARIABLE_CATEGORIES.has(categoryOf(latestTx))) continue;
-      bills.push({
-        label,
-        latest: displayPayee(latestTx),
-        usualAmount,
-        usualDay: median(history.map((tx) => new Date(tx.date).getDate())),
-        paid: txs.filter((tx) => keyOf(tx) === month),
-        history,
-      });
-    }
-    bills.sort((a, b) => a.usualDay - b.usualDay || b.usualAmount - a.usualAmount);
+    // Bills: payees paid about once a month at a steady amount (see detectBills).
+    const bills = detectBills(spendable, month, ownerFirstName);
     const billsExpected = bills.reduce((s, b) => s + b.usualAmount, 0);
     const billsPaid = bills.reduce((s, b) => s + sum(b.paid), 0);
     const billsPaidCount = bills.filter((b) => b.paid.length).length;
+    const billsLeft = bills.filter((b) => !b.paid.length).reduce((s, b) => s + b.usualAmount, 0);
+
+    // Each account's bills next to the money that came into it this month
+    // (income and transfers in), to see whether it could cover them.
+    const billAccounts = [...new Set(bills.map((b) => b.accountName))]
+      .map((name) => {
+        const due = bills
+          .filter((b) => b.accountName === name)
+          .reduce((s, b) => s + (b.paid.length ? sum(b.paid) : b.usualAmount), 0);
+        const cameIn = transactions
+          .filter(
+            (tx) =>
+              keyOf(tx) === month &&
+              ((tx.type === "INCOME" && tx.account.name === name) || (tx.type === "TRANSFER" && tx.transferAccount?.name === name))
+          )
+          .reduce((s, tx) => s + Number(tx.amount), 0);
+        return { name, due, cameIn, credit: accounts.find((a) => a.name === name)?.type === "CREDIT_CARD" };
+      })
+      .sort((a, b) => b.due - a.due);
 
     // Balances at month end, rebuilt from today's by undoing later transactions.
     const later = transactions.filter((tx) => keyOf(tx) > month);
@@ -214,20 +165,7 @@ export default function MonthView({
       });
 
     // Money you've lent (marked "loan to …") less what's come back, to date.
-    const loanMap = new Map<string, Loan>();
-    for (const tx of transactions) {
-      if (keyOf(tx) > month) continue;
-      const out = tx.type === "EXPENSE" ? LOAN_OUT.exec(tx.description ?? "") : null;
-      const back = tx.type === "INCOME" ? LOAN_BACK.exec(tx.description ?? "") : null;
-      const name = (out ?? back)?.[1].trim();
-      if (!name) continue;
-      const loan = loanMap.get(name) ?? { name, lent: 0, repaid: 0, txs: [] };
-      if (out) loan.lent += Number(tx.amount);
-      else loan.repaid += Number(tx.amount);
-      loan.txs.push(tx);
-      loanMap.set(name, loan);
-    }
-    const loans = [...loanMap.values()].filter((l) => l.lent - l.repaid > 0.005).sort((a, b) => b.lent - b.repaid - (a.lent - a.repaid));
+    const loans = findLoans(transactions, month);
 
     return {
       ...cur,
@@ -245,6 +183,8 @@ export default function MonthView({
       billsExpected,
       billsPaid,
       billsPaidCount,
+      billsLeft,
+      billAccounts,
       endBalance,
       startBalance,
       cards,
@@ -540,6 +480,53 @@ export default function MonthView({
 
         {/* Bills */}
         <Panel title="Bills" subtitle="Payments that recur about once a month at a steady amount, found from the last 6 months">
+          {m.bills.length > 0 && (
+            <div className="mb-4 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+              <p className="text-xs uppercase tracking-wide text-slate-400">{isCurrent ? "Still to pay this month" : `Not seen in ${short}`}</p>
+              <p className="text-3xl font-semibold tabular-nums text-white">{formatRM(m.billsLeft)}</p>
+              <dl className="mt-3 grid grid-cols-3 gap-2 text-sm">
+                <div>
+                  <dt className="text-xs text-slate-400">Paid</dt>
+                  <dd className="font-medium tabular-nums text-emerald-400">{formatRM(m.billsPaid)}</dd>
+                </div>
+                <div className="border-l border-white/10 pl-3">
+                  <dt className="text-xs text-slate-400">Total</dt>
+                  <dd className="font-medium tabular-nums text-white">{formatRM(m.billsPaid + m.billsLeft)}</dd>
+                </div>
+                <div className="border-l border-white/10 pl-3">
+                  <dt className="text-xs text-slate-400">Money in</dt>
+                  <dd className="font-medium tabular-nums text-emerald-400">{formatRM(m.income)}</dd>
+                </div>
+              </dl>
+              {m.income > 0 && (
+                <>
+                  <Bar value={m.billsPaid + m.billsLeft} max={m.income} overIsBad thick />
+                  <p className="mt-1 text-xs text-slate-400">
+                    Bills take {Math.round(((m.billsPaid + m.billsLeft) / m.income) * 100)}% of what came in {isCurrent ? "so far" : `in ${short}`}
+                  </p>
+                </>
+              )}
+              {m.billAccounts.length > 1 && (
+                <ul className="mt-3 space-y-1.5 border-t border-white/10 pt-3 text-sm">
+                  {m.billAccounts.map((a) => (
+                    <li key={a.name} className="flex items-center gap-3">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-slate-200">{a.name}</span>
+                        <span className="block text-xs text-slate-500">
+                          {formatRM(a.due)} in bills{a.credit ? " on this card" : `, ${formatRM(a.cameIn)} came in`}
+                        </span>
+                      </span>
+                      {!a.credit && (
+                        <span className={`shrink-0 text-xs font-medium ${a.cameIn >= a.due ? "text-emerald-400" : "text-amber-300"}`}>
+                          {a.cameIn >= a.due ? "✓ Covered" : `! ${formatRM(a.due - a.cameIn)} short`}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           {m.bills.length === 0 ? (
             <Empty>No regular bills found before {label}.</Empty>
           ) : (
