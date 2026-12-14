@@ -7,7 +7,7 @@ import { Card, Chip, Empty, GhostButton, Loading, PageShell, Pills, PrimaryButto
 import WeightChart from "@/app/health/WeightChart";
 import { FitnessTestSheet, ProfileSheet } from "@/app/health/HealthSheets";
 import { AGE_GROUPS, MAX_POINTS, ageOn, formatRunTime, groupForAge, standing, type AgeGroup, type Standing } from "@/lib/fitness";
-import { bmi, bmiLabel, formatKg, signedKg, targetProgress, toGoLabel, weightDaysAgo } from "@/lib/health";
+import { bmi, bmiLabel, formatKg, healthyRange, signedKg, targetProgress, toGoLabel, weightDaysAgo } from "@/lib/health";
 import { addDays, formatDay, percent, todayKey, type Tone } from "@/lib/life";
 
 type Range = "1M" | "3M" | "1Y" | "ALL";
@@ -69,7 +69,11 @@ export default function HealthPage() {
         <Stat
           label="BMI"
           value={latest && profile.heightCm ? bmi(latest.weight, profile.heightCm).toFixed(1) : "–"}
-          sub={latest && profile.heightCm ? bmiLabel(bmi(latest.weight, profile.heightCm)) : "Add your height in Health details"}
+          sub={
+            !profile.heightCm
+              ? "Add your height in Health details"
+              : `${latest ? `${bmiLabel(bmi(latest.weight, profile.heightCm))} · ` : ""}healthy ${healthyRange(profile.heightCm).low}–${healthyRange(profile.heightCm).high} kg at ${profile.heightCm} cm`
+          }
         />
       </div>
 

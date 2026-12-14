@@ -46,3 +46,10 @@ export function bmiLabel(value: number) {
   if (value < 27.5) return "Overweight";
   return "Obese";
 }
+
+// The weights with a healthy BMI (18.5 up to, not including, 23) at a height,
+// rounded inwards to 0.1 kg.
+export function healthyRange(heightCm: number) {
+  const m2 = (heightCm / 100) ** 2;
+  return { low: Math.ceil(18.5 * m2 * 10) / 10, high: Math.floor(22.99 * m2 * 10) / 10 };
+}
