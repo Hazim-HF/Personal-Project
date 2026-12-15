@@ -475,7 +475,8 @@ model ServiceRecord {
   category       ServiceCategory
   title          String
   date           DateTime
-  mileage        Int
+  // Null when the odometer reading isn't known, e.g. an old receipt that doesn't show it.
+  mileage        Int?
   cost           Decimal         @default(0) @db.Decimal(12, 2)
   workshop       String?
   notes          String?

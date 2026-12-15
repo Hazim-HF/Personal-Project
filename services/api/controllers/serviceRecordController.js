@@ -37,9 +37,11 @@ function badRequest(message) {
 function parseVisit(body) {
   const { date, mileage, workshop, notes, nextDueDate, nextDueMileage, paymentMethod } = body;
 
-  if (mileage === undefined || mileage === "" || mileage === null) throw badRequest("mileage is required");
-  const mileageNum = Number(mileage);
-  if (!Number.isInteger(mileageNum) || mileageNum < 0) throw badRequest("mileage must be a whole number");
+  // Blank is allowed: old receipts don't always show the odometer.
+  const mileageNum = mileage === undefined || mileage === "" || mileage === null ? null : Number(mileage);
+  if (mileageNum !== null && (!Number.isInteger(mileageNum) || mileageNum < 0)) {
+    throw badRequest("mileage must be a whole number");
+  }
 
   const rawItems = Array.isArray(body.items)
     ? body.items
@@ -128,7 +130,7 @@ async function getServiceRecord(req, res) {
 
 // Keep the vehicle's odometer at the highest reading we've seen.
 async function bumpMileage(tx, vehicle, mileage) {
-  if (mileage > vehicle.mileage) {
+  if (mileage !== null && mileage > vehicle.mileage) {
     await tx.vehicle.update({ where: { id: vehicle.id }, data: { mileage } });
   }
 }

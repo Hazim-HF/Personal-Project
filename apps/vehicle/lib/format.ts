@@ -74,7 +74,8 @@ export function formatMonthYear(date: string) {
   return new Date(date).toLocaleDateString("en-MY", { month: "short", year: "2-digit" });
 }
 
-export function formatMileage(km: number) {
+export function formatMileage(km: number | null) {
+  if (km === null) return "Mileage not recorded";
   return `${km.toLocaleString("en-MY")} km`;
 }
 

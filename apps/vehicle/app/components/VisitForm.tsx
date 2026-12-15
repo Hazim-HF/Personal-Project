@@ -64,7 +64,7 @@ export default function VisitForm({
   const [vehicleId, setVehicleId] = useState(startVehicle?.id ?? "");
   const [date, setDate] = useState(existing ? toDateInput(existing.date) : TODAY);
   const [mileage, setMileage] = useState(
-    existing ? String(existing.mileage) : startVehicle?.mileage ? String(startVehicle.mileage) : "",
+    existing ? String(existing.mileage ?? "") : startVehicle?.mileage ? String(startVehicle.mileage) : "",
   );
   const [workshop, setWorkshop] = useState(existing?.workshop ?? "");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | "">(existing?.paymentMethod ?? "");
@@ -191,12 +191,14 @@ export default function VisitForm({
           />
         </div>
         <div>
-          <label className="mb-1 block text-sm text-slate-300">Mileage (km)</label>
+          <label className="mb-1 block text-sm text-slate-300">
+            Mileage (km) <span className="text-slate-400">(optional)</span>
+          </label>
           <input
             type="number"
-            required
             min={0}
             step={1}
+            placeholder="Leave blank if not known"
             value={mileage}
             onChange={(e) => setMileage(e.target.value)}
             className={inputClass}

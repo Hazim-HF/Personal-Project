@@ -89,7 +89,7 @@ export type ServiceRecord = {
   category: ServiceCategory;
   title: string;
   date: string;
-  mileage: number;
+  mileage: number | null; // null when the reading isn't known
   cost: string;
   workshop: string | null;
   notes: string | null;

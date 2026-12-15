@@ -15,7 +15,7 @@ type Part = {
   total: number;
   count: number;
   lastDate: string;
-  lastMileage: number;
+  lastMileage: number | null;
   dates: string[]; // oldest first
 };
 
