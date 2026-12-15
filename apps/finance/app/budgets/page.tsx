@@ -12,25 +12,27 @@ import {
   getMe,
   updateBudget,
   type BudgetMonth,
+  type BudgetPeriod,
   type BudgetWithSpending,
   type Category,
 } from "@/lib/api";
+import { shortDay, dayOf } from "@/lib/commitments";
+import { currentMonth, formatMYR, hoursText, loadPreferences, monthRange, usePreferences } from "@/lib/preferences";
 import AppNav from "@/app/components/AppNav";
+import MonthStart from "@/app/components/MonthStart";
 import TemplatePlanner from "./TemplatePlanner";
-
-const CURRENCY = "MYR";
 
 // Sentinel for the "overall" option in the category picker (no category).
 const OVERALL = "__overall__";
 
-function formatMoney(amount: number) {
-  return new Intl.NumberFormat("en-MY", { style: "currency", currency: CURRENCY }).format(amount);
-}
+// Hours of work when that switch is on.
+const formatMoney = (amount: number) => hoursText(amount) ?? formatMYR(amount);
 
-function currentMonth() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-}
+const PERIODS: { id: BudgetPeriod; label: string; limit: string }[] = [
+  { id: "MONTHLY", label: "Monthly", limit: "Monthly limit (RM)" },
+  { id: "WEEKLY", label: "Weekly", limit: "Weekly limit (RM)" },
+  { id: "YEARLY", label: "Yearly", limit: "Yearly limit (RM)" },
+];
 
 function shiftMonth(month: string, delta: number) {
   const [year, m] = month.split("-").map(Number);
@@ -43,12 +45,11 @@ function formatMonth(month: string) {
   return new Date(year, m - 1, 1).toLocaleDateString("en-MY", { month: "long", year: "numeric" });
 }
 
-// Share of the month already gone, so a budget can be compared with the
-// spending pace you'd expect by today. 1 for past months, 0 for future ones.
-function monthElapsed(month: string) {
-  const [year, m] = month.split("-").map(Number);
-  const start = new Date(year, m - 1, 1).getTime();
-  const end = new Date(year, m, 1).getTime();
+// Share of a period already gone, so a budget can be compared with the
+// spending pace you'd expect by today. 1 for past ones, 0 for future ones.
+function elapsedOf(range: { start: string | Date; end: string | Date }) {
+  const start = new Date(range.start).getTime();
+  const end = new Date(range.end).getTime();
   const now = Date.now();
   if (now <= start) return 0;
   if (now >= end) return 1;
@@ -70,7 +71,11 @@ const cardClass = "rounded-3xl border border-white/10 bg-white/5 p-5";
 
 export default function BudgetsPage() {
   const router = useRouter();
-  const [month, setMonth] = useState(currentMonth);
+  const { monthStartDay: startDay, loaded } = usePreferences();
+  // null = the month we're in, which depends on the day it starts.
+  const [pickedMonth, setMonth] = useState<string | null>(null);
+  const thisMonth = currentMonth(startDay);
+  const month = pickedMonth ?? thisMonth;
   const [data, setData] = useState<BudgetMonth | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
@@ -81,13 +86,14 @@ export default function BudgetsPage() {
   const [showPlanner, setShowPlanner] = useState<boolean | null>(null);
   const [formCategory, setFormCategory] = useState("");
   const [formAmount, setFormAmount] = useState("");
+  const [formPeriod, setFormPeriod] = useState<BudgetPeriod>("MONTHLY");
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(
     async (forMonth: string) => {
       try {
-        const res = await getBudgets(forMonth);
+        const res = await getBudgets(forMonth, startDay);
         setData(res);
         setError(null);
       } catch (err) {
@@ -100,7 +106,7 @@ export default function BudgetsPage() {
         setLoading(false);
       }
     },
-    [router]
+    [router, startDay]
   );
 
   useEffect(() => {
@@ -118,16 +124,25 @@ export default function BudgetsPage() {
     init();
   }, [router]);
 
+  // Waits for the start day, or the first load could be for the wrong month.
+  const [ready, setReady] = useState(false);
   useEffect(() => {
-    load(month);
-  }, [load, month]);
+    loadPreferences().finally(() => setReady(true));
+  }, []);
+  useEffect(() => {
+    if (ready || loaded) load(month);
+  }, [load, month, ready, loaded]);
 
   const budgets = useMemo(() => data?.budgets ?? [], [data]);
   const overall = budgets.find((b) => !b.category) ?? null;
   const categoryBudgets = budgets.filter((b) => b.category);
 
   const budgetedIds = new Set(categoryBudgets.map((b) => b.category!.id));
-  const availableCategories = categories.filter((c) => !budgetedIds.has(c.id));
+  const others = data?.otherBudgets ?? [];
+  // What the chosen period doesn't have yet.
+  const samePeriod = formPeriod === "MONTHLY" ? budgets : others.filter((b) => b.period === formPeriod);
+  const availableCategories = categories.filter((c) => !samePeriod.some((b) => b.category?.id === c.id));
+  const hasOverall = samePeriod.some((b) => !b.category);
 
   const unbudgeted = (data?.spending ?? []).filter(
     (s) => !s.category || !budgetedIds.has(s.category.id)
@@ -144,10 +159,13 @@ export default function BudgetsPage() {
     return { budgeted, left: budgeted - spentInBudgets };
   }, [data, overall, categoryBudgets]);
 
-  const elapsed = monthElapsed(month);
+  const [y, m] = month.split("-").map(Number);
+  const range = monthRange(y, m - 1, startDay);
+  const elapsed = elapsedOf(range);
   const plannerOpen = showPlanner ?? (data !== null && budgets.length === 0);
 
   function openForm(categoryId = "") {
+    setFormPeriod("MONTHLY");
     setFormCategory(categoryId);
     setFormAmount("");
     setFormError(null);
@@ -163,7 +181,7 @@ export default function BudgetsPage() {
     setSaving(true);
     setFormError(null);
     try {
-      await createBudget(formCategory === OVERALL ? null : formCategory, formAmount);
+      await createBudget(formCategory === OVERALL ? null : formCategory, formAmount, formPeriod);
       setShowForm(false);
       await load(month);
     } catch (err) {
@@ -183,7 +201,7 @@ export default function BudgetsPage() {
             <h1 className="text-2xl font-semibold">Budgets</h1>
             <div className="flex items-center gap-1 rounded-full border border-white/10 bg-white/5 p-1 text-sm">
               <button
-                onClick={() => setMonth((m) => shiftMonth(m, -1))}
+                onClick={() => setMonth(shiftMonth(month, -1))}
                 className="rounded-full px-3 py-1 text-slate-300 hover:bg-white/10 hover:text-white"
                 aria-label="Previous month"
               >
@@ -191,16 +209,16 @@ export default function BudgetsPage() {
               </button>
               <span className="min-w-[8.5rem] text-center font-medium">{formatMonth(month)}</span>
               <button
-                onClick={() => setMonth((m) => shiftMonth(m, 1))}
+                onClick={() => setMonth(shiftMonth(month, 1))}
                 className="rounded-full px-3 py-1 text-slate-300 hover:bg-white/10 hover:text-white"
                 aria-label="Next month"
               >
                 ›
               </button>
             </div>
-            {month !== currentMonth() && (
+            {month !== thisMonth && (
               <button
-                onClick={() => setMonth(currentMonth())}
+                onClick={() => setMonth(null)}
                 className="text-sm text-cyan-300 hover:text-cyan-200"
               >
                 This month
@@ -225,6 +243,15 @@ export default function BudgetsPage() {
           </div>
         </div>
 
+        <div className="-mt-4 mb-6 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <MonthStart />
+          {startDay > 1 && (
+            <p className="text-sm text-slate-400">
+              {shortDay(dayOf(range.start))} – {shortDay(dayOf(new Date(range.end.getTime() - 1)))}
+            </p>
+          )}
+        </div>
+
         {plannerOpen && (
           <section className="mb-8 rounded-[2rem] border border-white/10 bg-white/5 p-4 sm:p-6">
             <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
@@ -245,8 +272,26 @@ export default function BudgetsPage() {
         {showForm && (
           <form
             onSubmit={handleCreate}
-            className="mb-8 grid gap-4 rounded-[2rem] border border-white/10 bg-white/5 p-4 sm:p-6 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+            className="mb-8 grid gap-4 rounded-[2rem] border border-white/10 bg-white/5 p-4 sm:p-6 sm:grid-cols-[auto_1fr_1fr_auto] sm:items-end"
           >
+            <div>
+              <label htmlFor="budget-period" className="mb-1 block text-sm text-slate-300">How often</label>
+              <select
+                id="budget-period"
+                value={formPeriod}
+                onChange={(e) => {
+                  setFormPeriod(e.target.value as BudgetPeriod);
+                  setFormCategory("");
+                }}
+                className={inputClass}
+              >
+                {PERIODS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div>
               <label className="mb-1 block text-sm text-slate-300">Category</label>
               <select
@@ -257,7 +302,7 @@ export default function BudgetsPage() {
                 <option value="" disabled>
                   Choose a category…
                 </option>
-                {!overall && <option value={OVERALL}>🎯 Overall (all spending)</option>}
+                {!hasOverall && <option value={OVERALL}>🎯 Overall (all spending)</option>}
                 {availableCategories.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.icon ? `${c.icon} ` : ""}
@@ -267,7 +312,7 @@ export default function BudgetsPage() {
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-sm text-slate-300">Monthly limit (RM)</label>
+              <label className="mb-1 block text-sm text-slate-300">{PERIODS.find((p) => p.id === formPeriod)!.limit}</label>
               <input
                 required
                 type="number"
@@ -286,7 +331,7 @@ export default function BudgetsPage() {
             >
               {saving ? "Saving..." : "Save Budget"}
             </button>
-            {formError && <p className="text-sm text-rose-400 sm:col-span-3">{formError}</p>}
+            {formError && <p className="text-sm text-rose-400 sm:col-span-4">{formError}</p>}
           </form>
         )}
 
@@ -353,6 +398,26 @@ export default function BudgetsPage() {
               )}
             </section>
 
+            {others.length > 0 && (
+              <section className="mb-8 rounded-[2rem] border border-white/10 bg-white/5">
+                <div className="border-b border-white/10 px-6 py-4">
+                  <h2 className="font-semibold">Weekly and yearly</h2>
+                  <p className="text-xs text-slate-400">Against this week (from Monday) or this year, whichever month you&apos;re looking at</p>
+                </div>
+                <ul className="divide-y divide-white/10">
+                  {others.map((budget) => (
+                    <BudgetRow
+                      key={budget.id}
+                      budget={budget}
+                      elapsed={elapsedOf(budget)}
+                      note={budget.period === "WEEKLY" ? "This week" : "This year"}
+                      onChanged={() => load(month)}
+                    />
+                  ))}
+                </ul>
+              </section>
+            )}
+
             <section className="rounded-[2rem] border border-white/10 bg-white/5">
               <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
                 <h2 className="font-semibold">Spending without a budget</h2>
@@ -411,10 +476,12 @@ export default function BudgetsPage() {
 function BudgetRow({
   budget,
   elapsed,
+  note,
   onChanged,
 }: {
   budget: BudgetWithSpending;
   elapsed: number;
+  note?: string;
   onChanged: () => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
@@ -463,6 +530,7 @@ function BudgetRow({
           <div>
             <p className="font-medium">{budgetLabel(budget)}</p>
             <p className="text-xs text-slate-400">
+              {note && `${note} · `}
               {formatMoney(budget.spent)} of {formatMoney(budget.amount)}
             </p>
           </div>
@@ -487,7 +555,7 @@ function BudgetRow({
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 className="w-28 rounded-xl border border-white/10 bg-slate-900 px-3 py-1.5 text-sm text-white outline-none focus:border-cyan-400"
-                aria-label="Monthly limit"
+                aria-label={`Limit for ${budgetLabel(budget)}`}
               />
               <button
                 type="submit"

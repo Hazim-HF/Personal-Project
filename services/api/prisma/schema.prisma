@@ -55,6 +55,13 @@ model User {
   careerAgencies        CareerAgency[]
   careerJobSites        CareerJobSite[]
   careerNotes           CareerNote[]
+  taxClaims             TaxClaim[]
+  payRates              PayRate[]
+  financeSettings       FinanceSettings?
+  albums                Album[]
+  ownedItems            OwnedItem[]
+  owedShares            OwedShare[]
+  paymentPlans          PaymentPlan[]
   lifeTargets           LifeTarget[]
   lifeDoas              LifeDoa[]
   lifeWishes            LifeWish[]
@@ -115,23 +122,30 @@ enum AccountType {
 // Transaction ledger itself remains the source of truth and can always be
 // summed to reconcile it.
 model Account {
-  id          String      @id @default(uuid()) @db.Uuid
-  userId      String      @db.Uuid
-  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name        String
-  type        AccountType
-  institution String?
-  currency    String      @default("MYR")
-  balance     Decimal     @default(0) @db.Decimal(14, 2)
-  isArchived  Boolean     @default(false)
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  id           String      @id @default(uuid()) @db.Uuid
+  userId       String      @db.Uuid
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  type         AccountType
+  institution  String?
+  currency     String      @default("MYR")
+  balance      Decimal     @default(0) @db.Decimal(14, 2)
+  isArchived   Boolean     @default(false)
+  notes        String      @default("")
+  // Credit cards: the day the statement closes, and when the bill is due:
+  // either a day of the month or a number of days after the statement.
+  statementDay Int?
+  dueDay       Int?
+  dueAfterDays Int?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
 
   transactions          Transaction[]          @relation("AccountTransactions")
   incomingTransfers     Transaction[]          @relation("TransferDestinationAccount")
   recurringTransactions RecurringTransaction[]
   savingsGoals          SavingsGoal[]
   investments           Investment[]
+  paymentPlans          PaymentPlan[]
 
   @@index([userId])
   @@map("accounts")
@@ -161,6 +175,7 @@ model Category {
   transactions          Transaction[]
   recurringTransactions RecurringTransaction[]
   budgets               Budget[]
+  paymentPlans          PaymentPlan[]
 
   @@index([userId])
   @@map("categories")
@@ -198,12 +213,29 @@ model Transaction {
   recurringTransactionId String?               @db.Uuid
   recurringTransaction   RecurringTransaction? @relation(fields: [recurringTransactionId], references: [id])
 
+  taxClaims TaxClaim[]
+
+  // How the purchase felt afterwards: GOOD, OKAY or REGRET.
+  feeling          String?
+  // What was paid in another currency; amount stays in the account's currency.
+  originalAmount   Decimal? @db.Decimal(14, 2)
+  originalCurrency String?
+  // Money coming back for an earlier purchase (a friend's share, a work claim).
+  // It comes off spending instead of counting as income.
+  isPayback        Boolean  @default(false)
+  albumId          String?  @db.Uuid
+  album            Album?   @relation(fields: [albumId], references: [id], onDelete: SetNull)
+
+  owedShares OwedShare[]
+  ownedItems OwnedItem[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([userId, date])
   @@index([accountId, date])
   @@index([categoryId])
+  @@index([albumId])
   @@map("transactions")
 }
 
@@ -846,6 +878,180 @@ model CareerNote {
 
   @@index([userId])
   @@map("career_notes")
+}
+
+// Money spent on something LHDN gives income tax relief for (or a zakat
+// rebate). `relief` and `part` are keys from the finance app's relief list
+// for that year, e.g. MEDICAL / DENTAL, since the limits change each year.
+// `year` is the year of assessment: the calendar year of `date`.
+model TaxClaim {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // The bank transaction this claim came from, if any.
+  transactionId String?      @db.Uuid
+  transaction   Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  year        Int
+  relief      String
+  part        String?
+  amount      Decimal  @db.Decimal(14, 2)
+  date        DateTime
+  description String   @default("")
+  // A receipt or e-invoice has been kept for it.
+  receipt     Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId, year])
+  @@index([transactionId])
+  @@map("tax_claims")
+}
+
+// Take-home pay from a month onwards, used to show prices as hours of work.
+// One row per month: after a raise, older months keep the rate they had.
+model PayRate {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // "YYYY-MM"
+  fromMonth          String
+  amount             Decimal  @db.Decimal(14, 2)
+  // HOUR, MONTH or YEAR
+  period             String
+  hoursPerWeek       Decimal  @db.Decimal(5, 2)
+  // Unpaid time the job takes (commute, getting ready) and what it costs.
+  extraHoursPerWeek  Decimal  @default(0) @db.Decimal(5, 2)
+  extraCostsPerMonth Decimal  @default(0) @db.Decimal(14, 2)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@unique([userId, fromMonth])
+  @@map("pay_rates")
+}
+
+model FinanceSettings {
+  userId String @id @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Day a budget month starts on (payday); a short month uses its last day.
+  monthStartDay Int      @default(1)
+  updatedAt     DateTime @updatedAt
+
+  @@map("finance_settings")
+}
+
+// A trip, event or project whose transactions are totalled together.
+model Album {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  name      String
+  icon      String    @default("")
+  place     String    @default("")
+  startDate DateTime?
+  endDate   DateTime?
+  notes     String    @default("")
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  transactions Transaction[]
+
+  @@index([userId])
+  @@map("albums")
+}
+
+// Something you bought and keep using, for its cost per day.
+model OwnedItem {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  transactionId String?      @db.Uuid
+  transaction   Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  name      String
+  icon      String    @default("")
+  price     Decimal   @db.Decimal(14, 2)
+  boughtAt  DateTime
+  // The day you stopped using it; its day count stops there.
+  retiredAt DateTime?
+  // What it sold for, taken off the price.
+  soldFor   Decimal?  @db.Decimal(14, 2)
+  notes     String    @default("")
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("owned_items")
+}
+
+// One person's share of a bill, or an expense claimed back from work or an
+// insurer. direction IN = they owe you, OUT = you owe them.
+model OwedShare {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  transactionId String?      @db.Uuid
+  transaction   Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  // SPLIT or CLAIM
+  kind      String
+  direction String
+  person    String
+  title     String
+  amount    Decimal   @db.Decimal(14, 2)
+  paid      Decimal   @default(0) @db.Decimal(14, 2)
+  date      DateTime
+  settledAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([userId, settledAt])
+  @@index([transactionId])
+  @@map("owed_shares")
+}
+
+// Something paid off over time: a shop's instalment plan or a loan. The
+// schedule is worked out from these figures; only progress is stored.
+model PaymentPlan {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  accountId  String?   @db.Uuid
+  account    Account?  @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  categoryId String?   @db.Uuid
+  category   Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  // INSTALMENT or LOAN
+  kind      String
+  name      String
+  // The price, or the amount borrowed.
+  principal Decimal   @db.Decimal(14, 2)
+  // Instalments: every fee added together.
+  fee       Decimal   @default(0) @db.Decimal(14, 2)
+  // Loans: FLAT or REDUCING, with a yearly rate in percent.
+  rateType  String    @default("FLAT")
+  rate      Decimal   @default(0) @db.Decimal(7, 4)
+  payments  Int
+  // WEEKLY, BIWEEKLY or MONTHLY
+  frequency String    @default("MONTHLY")
+  firstDate DateTime
+  paidCount Int       @default(0)
+  // Paid on top of the normal payments.
+  extraPaid Decimal   @default(0) @db.Decimal(14, 2)
+  closedAt  DateTime?
+  notes     String    @default("")
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("payment_plans")
 }
 
 // ---------------------------------------------------------------------------

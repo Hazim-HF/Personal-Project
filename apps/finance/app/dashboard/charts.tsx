@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { compactHoursText, formatMYR, hoursText } from "@/lib/preferences";
 
 // Dark-mode chart palette, validated against the card surface (#0f1323):
 // categorical slots 1-2 and the blue<->red diverging poles all pass the
@@ -25,11 +26,18 @@ const BAR_MAX = 24;
 const MIN_BAND = 28;
 const RADIUS = 4;
 
-export function formatRM(value: number) {
-  return new Intl.NumberFormat("en-MY", { style: "currency", currency: "MYR" }).format(value);
+export { formatMYR };
+
+// Money, or hours of work when that switch is on (the clock in the header).
+// Pass a transaction's date to use the pay you had then. Components that show
+// amounts call usePreferences() so they redraw when it's flipped.
+export function formatRM(value: number, date?: string) {
+  return hoursText(value, date) ?? formatMYR(value);
 }
 
 export function formatCompactRM(value: number) {
+  const hours = compactHoursText(value);
+  if (hours) return hours;
   const abs = Math.abs(value);
   const sign = value < 0 ? "-" : "";
   if (abs >= 1_000_000) return `${sign}RM${(abs / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
@@ -213,7 +221,7 @@ export function ColumnChart({
   series,
   height = 240,
   colorForValue,
-  format = formatRM,
+  format = (v: number) => formatRM(v),
   axisFormat = formatCompactRM,
   labelExtremes = false,
   stacked = false,
@@ -524,7 +532,7 @@ export function AreaLineChart({
 export function BarList({
   items,
   color = COLORS.series1,
-  format = formatRM,
+  format = (v: number) => formatRM(v),
   wideLabels = false,
   onSelect,
 }: {

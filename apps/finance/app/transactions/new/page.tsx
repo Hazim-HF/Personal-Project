@@ -9,13 +9,18 @@ import {
   getAccounts,
   getCategories,
   getMe,
+  getMoney,
   type Account,
+  type Album,
   type Category,
+  type Feeling,
   type TransactionType,
 } from "@/lib/api";
+import { toMoment } from "@/lib/finance";
+import { today } from "@/lib/commitments";
 import AppNav from "@/app/components/AppNav";
-
-const TODAY = new Date().toISOString().slice(0, 10);
+import { FeelingPicker } from "@/app/components/ui";
+import CurrencyFields, { toRinggit, type Foreign } from "../CurrencyFields";
 
 export default function NewTransactionPage() {
   const router = useRouter();
@@ -31,18 +36,41 @@ export default function NewTransactionPage() {
   const [categoryId, setCategoryId] = useState("");
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
-  const [date, setDate] = useState(TODAY);
+  const [date, setDate] = useState(today);
+  const [time, setTime] = useState("");
+  const [fee, setFee] = useState("");
+  const [foreign, setForeign] = useState<Foreign | null>(null);
+  const [feeling, setFeeling] = useState<Feeling | null>(null);
+  const [albums, setAlbums] = useState<Album[]>([]);
+  const [albumId, setAlbumId] = useState("");
 
   useEffect(() => {
     async function load() {
       try {
         await getMe();
-        const [accountsRes, categoriesRes] = await Promise.all([getAccounts(), getCategories()]);
+        const [accountsRes, categoriesRes, money] = await Promise.all([
+          getAccounts(),
+          getCategories(),
+          getMoney().catch(() => null),
+        ]);
         setAccounts(accountsRes.accounts);
         setCategories(categoriesRes.categories);
+        setAlbums(money?.albums ?? []);
         if (accountsRes.accounts.length > 0) {
           setAccountId(accountsRes.accounts[0].id);
         }
+
+        // Links can fill in a card payment: ?to=<card>&amount=<owed>; or an ?album=<id>.
+        const params = new URLSearchParams(window.location.search);
+        const to = accountsRes.accounts.find((a) => a.id === params.get("to"));
+        if (to) {
+          setType("TRANSFER");
+          setTransferAccountId(to.id);
+          setAmount(params.get("amount") ?? "");
+          const from = accountsRes.accounts.find((a) => a.id !== to.id && a.type !== "CREDIT_CARD" && a.type !== "LOAN");
+          if (from) setAccountId(from.id);
+        }
+        setAlbumId(params.get("album") ?? "");
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           router.push("/login");
@@ -59,22 +87,30 @@ export default function NewTransactionPage() {
 
   const visibleCategories = categories.filter((c) => c.type === (type === "INCOME" ? "INCOME" : "EXPENSE"));
 
-  async function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    // "Save and split" opens the saved transaction, ready to share.
+    const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    const thenSplit = submitter?.value === "split";
     setError(null);
     setSubmitting(true);
 
     try {
-      await createTransaction({
+      const { transaction } = await createTransaction({
         accountId,
         transferAccountId: type === "TRANSFER" ? transferAccountId : undefined,
         categoryId: categoryId || undefined,
         type,
         amount,
         description: description || undefined,
-        date,
+        date: toMoment(date, time),
+        fee: type === "TRANSFER" && fee ? fee : undefined,
+        feeling: type === "EXPENSE" ? feeling : null,
+        albumId: albumId || null,
+        originalAmount: foreign?.amount || null,
+        originalCurrency: foreign?.amount ? foreign.currency : null,
       });
-      router.push("/transactions");
+      router.push(thenSplit ? `/transactions?edit=${transaction.id}` : "/transactions");
       router.refresh();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to add transaction");
@@ -85,9 +121,11 @@ export default function NewTransactionPage() {
 
   return (
     <main className="min-h-screen bg-slate-950 px-4 pt-6 pb-tabbar text-white sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-xl">
+      <div className="mx-auto max-w-5xl">
         <AppNav />
+      </div>
 
+      <div className="mx-auto max-w-xl">
         <Link
           href="/transactions"
           className="mt-6 inline-block py-2 text-sm text-slate-400 transition hover:text-white"
@@ -139,6 +177,15 @@ export default function NewTransactionPage() {
               />
             </div>
 
+            <CurrencyFields
+              value={foreign}
+              day={date}
+              onChange={(next) => {
+                setForeign(next);
+                if (next) setAmount(toRinggit(next));
+              }}
+            />
+
             <div>
               <label className="mb-1 block text-sm text-slate-300">
                 {type === "TRANSFER" ? "From account" : "Account"}
@@ -178,6 +225,22 @@ export default function NewTransactionPage() {
               </div>
             )}
 
+            {type === "TRANSFER" && (
+              <label className="block">
+                <span className="mb-1 block text-sm text-slate-300">Transfer fee (optional)</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={fee}
+                  onChange={(e) => setFee(e.target.value)}
+                  className="w-full rounded-xl border border-white/10 bg-slate-900/70 px-4 py-2.5 text-sm text-white outline-none focus:border-cyan-400/50"
+                  placeholder="0.00"
+                />
+                <span className="mt-1 block text-xs text-slate-400">Saved as its own expense from the same account</span>
+              </label>
+            )}
+
             {type !== "TRANSFER" && (
               <div>
                 <label className="mb-1 block text-sm text-slate-300">Category</label>
@@ -208,16 +271,53 @@ export default function NewTransactionPage() {
               />
             </div>
 
-            <div>
-              <label className="mb-1 block text-sm text-slate-300">Date</label>
-              <input
-                type="date"
-                required
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="w-full rounded-xl border border-white/10 bg-slate-900/70 px-4 py-2.5 text-sm text-white outline-none focus:border-cyan-400/50"
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className="mb-1 block text-sm text-slate-300">Date</span>
+                <input
+                  type="date"
+                  required
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  className="w-full rounded-xl border border-white/10 bg-slate-900/70 px-4 py-2.5 text-sm text-white outline-none focus:border-cyan-400/50"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-sm text-slate-300">Time (optional)</span>
+                <input
+                  type="time"
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                  className="w-full rounded-xl border border-white/10 bg-slate-900/70 px-4 py-2.5 text-sm text-white outline-none focus:border-cyan-400/50"
+                />
+              </label>
             </div>
+
+            {albums.length > 0 && (
+              <label className="block">
+                <span className="mb-1 block text-sm text-slate-300">Album (optional)</span>
+                <select
+                  value={albumId}
+                  onChange={(e) => setAlbumId(e.target.value)}
+                  className="w-full rounded-xl border border-white/10 bg-slate-900/70 px-4 py-2.5 text-sm text-white outline-none focus:border-cyan-400/50"
+                >
+                  <option value="">None</option>
+                  {albums.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.icon ? `${a.icon} ` : ""}
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {type === "EXPENSE" && (
+              <div>
+                <p className="mb-2 text-sm text-slate-300">How did it feel? (optional)</p>
+                <FeelingPicker value={feeling} onChange={setFeeling} />
+              </div>
+            )}
 
             {error && <p className="text-sm text-rose-400">{error}</p>}
 
@@ -228,6 +328,16 @@ export default function NewTransactionPage() {
             >
               {submitting ? "Saving..." : "Save Transaction"}
             </button>
+            {type === "EXPENSE" && (
+              <button
+                type="submit"
+                value="split"
+                disabled={submitting}
+                className="w-full rounded-2xl border border-white/10 px-6 py-3 text-sm font-medium text-slate-200 transition hover:bg-white/10 disabled:opacity-60"
+              >
+                Save, then split or claim it
+              </button>
+            )}
           </form>
         )}
       </div>

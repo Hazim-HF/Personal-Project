@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { logout } from "@/lib/api";
+import { clearPreferences, loadPreferences, setHours, usePreferences } from "@/lib/preferences";
 
 const icon = (d: ReactNode) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden>
@@ -67,7 +68,21 @@ const DESKTOP_LINKS = [DASHBOARD, MONTHLY, TRANSACTIONS, PLAN, REPORTS, MORE];
 const PHONE_LINKS = [DASHBOARD, MONTHLY, TRANSACTIONS, PLAN, MORE];
 
 // Pages listed on the More page, so its tab stays lit on them.
-const MORE_PAGES = ["/more", "/accounts", "/budgets", "/paper-trading", "/health", "/tools"];
+const MORE_PAGES = [
+  "/more",
+  "/accounts",
+  "/budgets",
+  "/paper-trading",
+  "/health",
+  "/tools",
+  "/tax",
+  "/hours",
+  "/owed",
+  "/albums",
+  "/items",
+  "/commitments",
+  "/categories",
+];
 
 export default function AppNav() {
   const pathname = usePathname();
@@ -76,8 +91,15 @@ export default function AppNav() {
   const isActive = (href: string, phone = false) =>
     href === "/more" ? MORE_PAGES.some(under) || (phone && under("/reports")) : under(href);
 
+  // Pay rates and the hours switch, read once and shared by every page.
+  const { hours, payRates } = usePreferences();
+  useEffect(() => {
+    loadPreferences();
+  }, []);
+
   async function handleLogout() {
     await logout();
+    clearPreferences();
     router.push("/login");
   }
 
@@ -94,7 +116,7 @@ export default function AppNav() {
           <div className="h-6 w-px bg-white/15" />
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold tracking-wide text-white">Finance Tracker</p>
-            <p className="hidden text-xs text-slate-400 sm:block">Personal wealth, simplified</p>
+            <p className="hidden truncate text-xs text-slate-400 sm:block">Personal wealth, simplified</p>
           </div>
         </div>
 
@@ -114,12 +136,33 @@ export default function AppNav() {
           ))}
         </nav>
 
-        <button
-          onClick={handleLogout}
-          className="shrink-0 whitespace-nowrap rounded-full border border-white/10 px-4 py-2 text-sm text-slate-200 transition hover:bg-white/10"
-        >
-          Sign Out
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          {/* Only there once a pay rate is set on the Work hours page. */}
+          {payRates.length > 0 && (
+            <button
+              onClick={() => setHours(!hours)}
+              aria-pressed={hours}
+              aria-label="Show amounts in hours of work"
+              title={hours ? "Show amounts in RM" : "Show amounts in hours of work"}
+              className={`flex h-9 w-9 items-center justify-center rounded-full border transition ${
+                hours ? "border-cyan-400 bg-cyan-400 text-slate-950" : "border-white/10 text-slate-200 hover:bg-white/10"
+              }`}
+            >
+              {icon(
+                <>
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 7v5l3 2" />
+                </>
+              )}
+            </button>
+          )}
+          <button
+            onClick={handleLogout}
+            className="whitespace-nowrap rounded-full border border-white/10 px-4 py-2 text-sm text-slate-200 transition hover:bg-white/10"
+          >
+            Sign Out
+          </button>
+        </div>
       </header>
 
       {/* Phones: app-style tab bar, always within thumb reach. */}

@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { type Transaction } from "@/lib/api";
 import { displayPayee } from "@/lib/finance";
+import { formatMYR, hoursText, usePreferences } from "@/lib/preferences";
 
 export type Drilldown = {
   title: string;
@@ -11,8 +12,9 @@ export type Drilldown = {
   transactions: Transaction[];
 };
 
-function formatRM(value: number) {
-  return new Intl.NumberFormat("en-MY", { style: "currency", currency: "MYR" }).format(value);
+// Hours of work when that switch is on; a date uses the pay of its month.
+function formatRM(value: number, date?: string) {
+  return hoursText(value, date) ?? formatMYR(value);
 }
 
 function formatDate(date: string, long = false) {
@@ -27,7 +29,7 @@ function formatDate(date: string, long = false) {
 const TYPE_LABEL: Record<Transaction["type"], string> = { INCOME: "Income", EXPENSE: "Expense", TRANSFER: "Transfer" };
 
 function amountText(tx: Transaction) {
-  const value = formatRM(Number(tx.amount));
+  const value = formatRM(Number(tx.amount), tx.date);
   return tx.type === "INCOME" ? `+${value}` : tx.type === "EXPENSE" ? `−${value}` : value;
 }
 
@@ -39,6 +41,7 @@ function amountClass(tx: Transaction) {
 // full details. Closes on Esc, backdrop click or the close button, and hands
 // focus back to whatever opened it.
 export default function TransactionsModal({ drill, onClose }: { drill: Drilldown; onClose: () => void }) {
+  usePreferences();
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
   const [sort, setSort] = useState<"date" | "amount">("date");
@@ -203,6 +206,11 @@ function TransactionDetails({ tx }: { tx: Transaction }) {
     ...(tx.merchant ? ([["Merchant", tx.merchant]] as [string, string][]) : []),
     ...(tx.description ? ([["Description", tx.description]] as [string, string][]) : []),
     ["Currency", tx.currency],
+    ...(tx.originalCurrency
+      ? ([["Paid", `${tx.originalCurrency} ${Number(tx.originalAmount).toLocaleString("en-MY", { maximumFractionDigits: 2 })}`]] as [string, string][])
+      : []),
+    ...(tx.album ? ([["Album", tx.album.name]] as [string, string][]) : []),
+    ...(tx.isPayback ? ([["Counts as", "Money coming back, off your spending"]] as [string, string][]) : []),
   ];
 
   return (
@@ -216,8 +224,8 @@ function TransactionDetails({ tx }: { tx: Transaction }) {
           </div>
         ))}
       </dl>
-      <Link href="/transactions" className="mt-4 inline-block text-sm text-cyan-300 hover:text-cyan-200">
-        Change its category on the Transactions page →
+      <Link href={`/transactions?edit=${tx.id}`} className="mt-4 inline-block text-sm text-cyan-300 hover:text-cyan-200">
+        Change its category, split it or edit it →
       </Link>
     </div>
   );

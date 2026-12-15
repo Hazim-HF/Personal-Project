@@ -8,10 +8,15 @@ import {
   getAccounts,
   getMe,
   getCategories,
+  getMoney,
   getTransactions,
+  updateTransaction,
   updateTransactionCategory,
   type Account,
+  type Album,
   type Category,
+  type Feeling,
+  type OwedShare,
   type Transaction,
 } from "@/lib/api";
 import { monthKey } from "@/lib/finance";
@@ -19,10 +24,16 @@ import { REST_SLOT_COLOR, categoryColors, categoryOf } from "@/lib/insights";
 import AppNav from "@/app/components/AppNav";
 import ExportMenu from "@/app/components/ExportMenu";
 import Donut from "@/app/components/Donut";
+import { FEELINGS } from "@/app/components/ui";
+import { hoursText, usePreferences } from "@/lib/preferences";
+import BulkBar from "./BulkBar";
+import TransactionEditor from "./TransactionEditor";
 
-function formatMoney(amount: string | number, currency: string) {
+// `date` picks the pay rate when amounts are shown in hours of work.
+function formatMoney(amount: string | number, currency: string, date?: string) {
   const value = Number(amount);
-  return new Intl.NumberFormat("en-MY", { style: "currency", currency }).format(value);
+  const hours = currency === "MYR" ? hoursText(value, date) : null;
+  return hours ?? new Intl.NumberFormat("en-MY", { style: "currency", currency }).format(value);
 }
 
 const TYPE_LABELS: Record<Transaction["type"], string> = {
@@ -40,6 +51,16 @@ const MONTHS = [
 const PAGE_SIZE = 100;
 // Categories named in the "Where it went" legend before "N more".
 const LEGEND_TOP = 3;
+
+// Narrows the list to rows marked one way or another.
+const MARKS: { id: string; label: string; test: (tx: Transaction) => boolean }[] = [
+  ...FEELINGS.map((f) => ({ id: f.id, label: `${f.face} ${f.label}`, test: (tx: Transaction) => tx.feeling === f.id })),
+  { id: "UNRATED", label: "No feeling yet", test: (tx) => tx.type === "EXPENSE" && !tx.feeling },
+  { id: "OPEN", label: "Waiting to be paid back", test: (tx) => (tx.owedShares ?? []).some((o) => !o.settledAt) },
+  { id: "SHARED", label: "Split or claimed", test: (tx) => (tx.owedShares ?? []).length > 0 },
+  { id: "PAYBACK", label: "Money that came back", test: (tx) => Boolean(tx.isPayback) },
+  { id: "FOREIGN", label: "Paid in another currency", test: (tx) => Boolean(tx.originalCurrency) },
+];
 
 const selectClass =
   "rounded-xl border border-white/10 bg-slate-900 px-3 py-1.5 text-sm text-white outline-none focus:border-cyan-400 disabled:opacity-50";
@@ -146,6 +167,50 @@ export default function TransactionsPage() {
   const [legendOpen, setLegendOpen] = useState(false);
   const [legendHover, setLegendHover] = useState<string | null>(null);
   const [visible, setVisible] = useState(PAGE_SIZE);
+  const [mark, setMark] = useState("");
+  const [album, setAlbum] = useState("");
+
+  const [albums, setAlbums] = useState<Album[]>([]);
+  const [shares, setShares] = useState<OwedShare[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  // Ticking rows to change many at once; null when not selecting.
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  usePreferences();
+
+  const editing = transactions.find((tx) => tx.id === editingId) ?? null;
+  const replaceRows = (rows: Transaction[]) =>
+    setTransactions((prev) =>
+      prev.map((t) => rows.find((r) => r.id === t.id) ?? t).sort((a, b) => b.date.localeCompare(a.date))
+    );
+  const refreshBalances = () =>
+    getAccounts()
+      .then((res) => setAccounts(res.accounts))
+      .catch(() => {});
+
+  // Taps through the faces: worth it, so-so, regret it, none.
+  async function nextFeeling(tx: Transaction) {
+    const order: (Feeling | null)[] = [null, "GOOD", "OKAY", "REGRET"];
+    const feeling = order[(order.indexOf(tx.feeling ?? null) + 1) % order.length];
+    setRowError(null);
+    setTransactions((prev) => prev.map((t) => (t.id === tx.id ? { ...t, feeling } : t)));
+    try {
+      await updateTransaction(tx.id, { feeling });
+    } catch (err) {
+      setTransactions((prev) => prev.map((t) => (t.id === tx.id ? { ...t, feeling: tx.feeling ?? null } : t)));
+      setRowError({ id: tx.id, message: err instanceof ApiError ? err.message : "Couldn't save how it felt" });
+    }
+  }
+
+  function toggleRows(ids: string[], on: boolean) {
+    setPicked((prev) => {
+      const next = new Set(prev ?? []);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }
 
   async function changeCategory(tx: Transaction, categoryId: string | null) {
     setSavingId(tx.id);
@@ -172,9 +237,72 @@ export default function TransactionsPage() {
       }`}
     >
       {tx.type === "EXPENSE" ? "-" : tx.type === "INCOME" ? "+" : ""}
-      {formatMoney(tx.amount, tx.currency)}
+      {formatMoney(tx.amount, tx.currency, tx.date)}
     </span>
   );
+
+  const checkbox = (tx: Transaction) => (
+    <input
+      type="checkbox"
+      checked={picked?.has(tx.id) ?? false}
+      onChange={(e) => toggleRows([tx.id], e.target.checked)}
+      aria-label={`Select ${primaryText(tx)}`}
+      className="h-5 w-5 shrink-0 accent-cyan-400"
+    />
+  );
+
+  // The payee opens the editor.
+  const nameButton = (tx: Transaction, className = "") => (
+    <button
+      type="button"
+      onClick={() => setEditingId(tx.id)}
+      aria-label={`Edit ${primaryText(tx)}`}
+      className={`text-left font-medium text-white underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none ${className}`}
+    >
+      {primaryText(tx)}
+    </button>
+  );
+
+  const face = (tx: Transaction) => {
+    if (tx.type !== "EXPENSE") return null;
+    const f = FEELINGS.find((x) => x.id === tx.feeling);
+    return (
+      <button
+        type="button"
+        onClick={() => nextFeeling(tx)}
+        aria-label={`How it felt: ${f ? f.label : "not set"}. Change`}
+        title={f ? f.label : "How did it feel?"}
+        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-base transition hover:bg-white/10 ${
+          f ? f.tone : "border-white/10 opacity-40 grayscale hover:opacity-100"
+        }`}
+      >
+        {f?.face ?? "🙂"}
+      </button>
+    );
+  };
+
+  // Small notes on a row: its album, what it cost abroad, what's coming back.
+  const notes = (tx: Transaction) => {
+    const open = (tx.owedShares ?? []).filter((o) => !o.settledAt);
+    const back = open.reduce((sum, o) => sum + Number(o.amount) - Number(o.paid), 0);
+    const items = [
+      tx.album && `${tx.album.icon || "▣"} ${tx.album.name}`,
+      tx.originalCurrency && `${tx.originalCurrency} ${Number(tx.originalAmount).toLocaleString("en-MY", { maximumFractionDigits: 2 })}`,
+      tx.isPayback && "↩ money back",
+      open.length > 0 && `${formatMoney(back, "MYR")} coming back`,
+      open.length === 0 && (tx.owedShares ?? []).length > 0 && "✓ paid back",
+    ].filter(Boolean) as string[];
+    if (!items.length) return null;
+    return (
+      <span className="mt-1.5 flex flex-wrap gap-1.5">
+        {items.map((text) => (
+          <span key={text} className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-slate-300">
+            {text}
+          </span>
+        ))}
+      </span>
+    );
+  };
 
   // The category dropdown (transfers have none), with its saving/error state.
   const categoryControl = (tx: Transaction, className = "") => (
@@ -191,7 +319,7 @@ export default function TransactionsPage() {
         >
           <option value="">Uncategorized</option>
           {categories
-            .filter((category) => category.type === tx.type)
+            .filter((category) => category.type === (tx.isPayback ? "EXPENSE" : tx.type))
             .map((category) => (
               <option key={category.id} value={category.id}>
                 {category.icon ? `${category.icon} ` : ""}
@@ -210,17 +338,31 @@ export default function TransactionsPage() {
       try {
         const { user } = await getMe();
         setOwnerFirstName(user.name.trim().split(/\s+/)[0]?.toUpperCase() ?? "");
-        const [accountsRes, transactionsRes, categoriesRes] = await Promise.all([
+        const [accountsRes, transactionsRes, categoriesRes, money] = await Promise.all([
           getAccounts(),
           getTransactions({ all: true }),
           getCategories(),
+          // Albums and shared bills; the page still works without them.
+          getMoney().catch(() => null),
         ]);
+        setAlbums(money?.albums ?? []);
+        setShares(money?.shares ?? []);
         setAccounts(accountsRes.accounts);
         setTransactions(transactionsRes.transactions);
         setCategories(categoriesRes.categories);
 
         // Links from other pages can open one account: /transactions?account=<id>.
-        const linked = new URLSearchParams(window.location.search).get("account");
+        // ?edit=<id> opens one transaction, ?album=<id> and ?mark=<id> narrow the list.
+        const params = new URLSearchParams(window.location.search);
+        const linked = params.get("account");
+        if (params.has("edit")) {
+          setEditingId(params.get("edit"));
+          // Off the address, so a reload doesn't open it again.
+          params.delete("edit");
+          window.history.replaceState(null, "", params.size ? `/transactions?${params}` : "/transactions");
+        }
+        setAlbum(params.get("album") ?? "");
+        setMark(params.get("mark") ?? "");
         const account = accountsRes.accounts.find((a) => a.id === linked);
         if (account) {
           setBank(account.institution?.trim() || account.name);
@@ -283,12 +425,15 @@ export default function TransactionsPage() {
 
     // Search matches the description, payee, category, account or amount.
     const needle = query.trim().toLowerCase();
-    const filtered = needle
-      ? inPeriod.filter((tx) =>
-          [tx.description, tx.merchant, tx.category?.name, tx.account.name, tx.transferAccount?.name, Number(tx.amount).toFixed(2)]
-            .some((field) => field?.toLowerCase().includes(needle))
-        )
-      : inPeriod;
+    const marked = MARKS.find((m) => m.id === mark);
+    const filtered = inPeriod.filter(
+      (tx) =>
+        (!marked || marked.test(tx)) &&
+        (!album || tx.album?.id === album) &&
+        (!needle ||
+          [tx.description, tx.merchant, tx.category?.name, tx.account.name, tx.transferAccount?.name, tx.album?.name, Number(tx.amount).toFixed(2)]
+            .some((field) => field?.toLowerCase().includes(needle)))
+    );
 
     // Money in / out of the accounts in view. With no bank picked that's income
     // vs spending; with one, transfers to or from outside it count too, and moves
@@ -329,7 +474,7 @@ export default function TransactionsPage() {
 
     const balances = accounts.filter((a) => (accountId ? a.id === accountId : !bank || bankOf(a) === bank));
     return { banks, bankAccounts, years, monthsWithData, filtered, listed, moneyIn, moneyOut, balances, spendCategories, spent };
-  }, [accounts, transactions, bank, accountId, year, month, query, category, day, colorOf]);
+  }, [accounts, transactions, bank, accountId, year, month, query, category, day, colorOf, mark, album]);
 
   // The calendar shows one month: the one picked, else the latest with data.
   const calendarKey = useMemo(() => {
@@ -356,7 +501,7 @@ export default function TransactionsPage() {
     return new Map([...totals].map(([k, txs]) => [k, netOf(txs)]));
   }, [view.listed]);
 
-  const filtering = Boolean(bank || year || query || category || day);
+  const filtering = Boolean(bank || year || query || category || day || mark || album);
   const shortName = (name: string) =>
     bank && name.toLowerCase().startsWith(bank.toLowerCase()) ? name.slice(bank.length).replace(/^[\s-]+/, "") || name : name;
 
@@ -392,6 +537,8 @@ export default function TransactionsPage() {
     pickYear("");
     setQuery("");
     setCategory(null);
+    setMark("");
+    setAlbum("");
   }
   function toggleCalendar() {
     // The calendar works on one month; pin the filters to the one it shows.
@@ -487,6 +634,21 @@ export default function TransactionsPage() {
                   </svg>
                   <span className="hidden sm:inline">Calendar</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setPicked(picked ? null : new Set())}
+                  aria-pressed={picked !== null}
+                  title={picked ? "Stop selecting" : "Select several to change at once"}
+                  className={`flex h-11 shrink-0 items-center gap-2 rounded-2xl border px-3.5 text-sm transition ${
+                    picked ? "border-cyan-400 bg-cyan-400 font-semibold text-slate-950" : "border-white/10 bg-white/5 text-slate-200 hover:bg-white/10"
+                  }`}
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden>
+                    <rect x="3" y="3" width="18" height="18" rx="4" />
+                    <path d="M8 12.5l3 3 5-6" />
+                  </svg>
+                  <span className="hidden sm:inline">Select</span>
+                </button>
               </div>
 
               <div
@@ -551,6 +713,40 @@ export default function TransactionsPage() {
                     );
                   })}
                 </select>
+                <select
+                  value={mark}
+                  onChange={(e) => {
+                    setMark(e.target.value);
+                    setVisible(PAGE_SIZE);
+                  }}
+                  className={selectClass}
+                  aria-label="Marked as"
+                >
+                  <option value="">Any mark</option>
+                  {MARKS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+                {albums.length > 0 && (
+                  <select
+                    value={album}
+                    onChange={(e) => {
+                      setAlbum(e.target.value);
+                      setVisible(PAGE_SIZE);
+                    }}
+                    className={selectClass}
+                    aria-label="Album"
+                  >
+                    <option value="">All albums</option>
+                    {albums.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 {filtering && (
                   <button
                     type="button"
@@ -685,6 +881,26 @@ export default function TransactionsPage() {
               </div>
             )}
 
+            {picked && view.listed.length > 0 && (
+              <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-slate-400">
+                <button
+                  type="button"
+                  onClick={() => toggleRows(view.listed.map((tx) => tx.id), true)}
+                  className="rounded-full border border-white/10 px-3 py-1.5 text-xs text-slate-200 hover:bg-white/10"
+                >
+                  Select all {view.listed.length.toLocaleString("en-MY")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPicked(new Set())}
+                  className="rounded-full border border-white/10 px-3 py-1.5 text-xs text-slate-200 hover:bg-white/10"
+                >
+                  Select none
+                </button>
+                <span>Tick rows, or a day to pick all of it.</span>
+              </div>
+            )}
+
             <div className="overflow-hidden rounded-[2rem] border border-white/10 bg-white/5">
               {transactions.length === 0 ? (
                 <p className="p-8 text-center text-slate-400">
@@ -699,26 +915,31 @@ export default function TransactionsPage() {
                     {groups.map((g) => (
                       <section key={g.key} aria-label={dayHeading(g.key)}>
                         <h3 className="flex items-center justify-between border-b border-white/10 bg-white/[0.03] px-4 py-2 text-xs font-medium tracking-wide text-slate-400">
-                          <span>{dayHeading(g.key)}</span>
+                          <DayTick show={picked !== null} txs={g.txs} picked={picked} onToggle={toggleRows}>
+                            {dayHeading(g.key)}
+                          </DayTick>
                           <DayNet value={dayTotals.get(g.key) ?? 0} />
                         </h3>
                         <ul className="divide-y divide-white/10">
                           {g.txs.map((tx) => (
                             <li key={tx.id} className="px-4 py-3.5">
                               <div className="flex items-start gap-3">
+                                {picked && <span className="pt-2.5">{checkbox(tx)}</span>}
                                 <RowIcon tx={tx} />
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-start justify-between gap-3">
-                                    <p className="truncate font-medium text-white">{primaryText(tx)}</p>
+                                    {nameButton(tx, "min-w-0 truncate")}
                                     {amount(tx)}
                                   </div>
                                   <p className="truncate text-xs text-slate-400">
                                     {[tx.category?.name ?? TYPE_LABELS[tx.type], formatTime(tx.date), tx.account.name].filter(Boolean).join(" · ")}
                                     {tx.type === "TRANSFER" && tx.transferAccount ? ` → ${tx.transferAccount.name}` : ""}
                                   </p>
+                                  {notes(tx)}
                                   <div className="mt-2 flex items-center gap-2">
                                     <span className="text-xs uppercase tracking-wide text-slate-500">{TYPE_LABELS[tx.type]}</span>
                                     {categoryControl(tx, "min-w-0 flex-1")}
+                                    {face(tx)}
                                   </div>
                                 </div>
                               </div>
@@ -734,18 +955,26 @@ export default function TransactionsPage() {
                     <table className="w-full text-left text-sm">
                       <thead className="border-b border-white/10 text-xs uppercase tracking-wide text-slate-400">
                         <tr>
+                          {picked && (
+                            <th className="w-10 py-3 pl-6">
+                              <span className="sr-only">Select</span>
+                            </th>
+                          )}
                           <th className="px-6 py-3 text-right font-medium">Amount</th>
                           <th className="px-6 py-3 font-medium">Description</th>
                           <th className="px-6 py-3 font-medium">Type</th>
                           <th className="px-6 py-3 font-medium">Account</th>
+                          <th className="py-3 pr-6 font-medium">Felt</th>
                         </tr>
                       </thead>
                       {groups.map((g) => (
                         <tbody key={g.key} className="divide-y divide-white/10 border-b border-white/10">
                           <tr className="bg-white/[0.03]">
-                            <th colSpan={4} scope="colgroup" className="px-6 py-2 text-xs font-medium tracking-wide text-slate-400">
+                            <th colSpan={picked ? 6 : 5} scope="colgroup" className="px-6 py-2 text-xs font-medium tracking-wide text-slate-400">
                               <span className="flex items-center justify-between">
-                                <span>{dayHeading(g.key)}</span>
+                                <DayTick show={picked !== null} txs={g.txs} picked={picked} onToggle={toggleRows}>
+                                  {dayHeading(g.key)}
+                                </DayTick>
                                 <DayNet value={dayTotals.get(g.key) ?? 0} />
                               </span>
                             </th>
@@ -754,13 +983,15 @@ export default function TransactionsPage() {
                             const secondary = tx.description && tx.merchant ? tx.merchant : null;
                             return (
                               <tr key={tx.id} className="align-top">
+                                {picked && <td className="w-10 py-4 pl-6">{checkbox(tx)}</td>}
                                 <td className="px-6 py-4 text-right">{amount(tx)}</td>
                                 <td className="px-6 py-4">
-                                  <p className="font-medium text-white">{primaryText(tx)}</p>
+                                  {nameButton(tx)}
                                   <p className="text-xs text-slate-400">
                                     {secondary ? `${secondary} · ` : ""}
                                     {formatDate(tx.date)}
                                   </p>
+                                  {notes(tx)}
                                 </td>
                                 <td className="px-6 py-4">
                                   <p className="mb-1 text-xs uppercase tracking-wide text-slate-400">{TYPE_LABELS[tx.type]}</p>
@@ -772,6 +1003,7 @@ export default function TransactionsPage() {
                                     <span className="block text-xs text-slate-400">→ {tx.transferAccount.name}</span>
                                   )}
                                 </td>
+                                <td className="py-4 pr-6">{face(tx)}</td>
                               </tr>
                             );
                           })}
@@ -797,10 +1029,101 @@ export default function TransactionsPage() {
                 </>
               )}
             </div>
+
+            {picked && picked.size > 0 && (
+              <BulkBar
+                selected={transactions.filter((tx) => picked.has(tx.id))}
+                accounts={accounts}
+                categories={categories}
+                albums={albums}
+                onChanged={(rows) => {
+                  replaceRows(rows);
+                  refreshBalances();
+                }}
+                onDeleted={(ids) => {
+                  const gone = new Set(ids);
+                  setTransactions((prev) => prev.filter((t) => !gone.has(t.id)));
+                  setPicked(null);
+                  refreshBalances();
+                }}
+                onClear={() => setPicked(null)}
+              />
+            )}
+
+            {editing && (
+              <TransactionEditor
+                key={editing.id}
+                tx={editing}
+                accounts={accounts}
+                categories={categories}
+                albums={albums}
+                shares={shares}
+                onClose={() => setEditingId(null)}
+                onSaved={(tx) => {
+                  replaceRows([tx]);
+                  setEditingId(null);
+                  refreshBalances();
+                }}
+                onCreated={(tx) => {
+                  setTransactions((prev) => [tx, ...prev].sort((a, b) => b.date.localeCompare(a.date)));
+                  setEditingId(tx.id);
+                  refreshBalances();
+                }}
+                onDeleted={(id) => {
+                  setTransactions((prev) => prev.filter((t) => t.id !== id));
+                  setEditingId(null);
+                  refreshBalances();
+                }}
+                onSharesChanged={({ added = [], removed }) => {
+                  setShares((prev) => [...added, ...prev.filter((o) => o.id !== removed)]);
+                  setTransactions((prev) =>
+                    prev.map((t) =>
+                      t.id !== editing.id
+                        ? t
+                        : {
+                            ...t,
+                            owedShares: [
+                              ...(t.owedShares ?? []).filter((o) => o.id !== removed),
+                              ...added.map((o) => ({ ...o, amount: String(o.amount), paid: String(o.paid) })),
+                            ],
+                          }
+                    )
+                  );
+                }}
+              />
+            )}
           </>
         )}
       </div>
     </main>
+  );
+}
+
+// A day's heading, with a tick for all of its rows while selecting.
+function DayTick({
+  show,
+  txs,
+  picked,
+  onToggle,
+  children,
+}: {
+  show: boolean;
+  txs: Transaction[];
+  picked: Set<string> | null;
+  onToggle: (ids: string[], on: boolean) => void;
+  children: ReactNode;
+}) {
+  if (!show) return <span>{children}</span>;
+  return (
+    <label className="flex cursor-pointer items-center gap-2">
+      <input
+        type="checkbox"
+        checked={txs.every((tx) => picked?.has(tx.id))}
+        onChange={(e) => onToggle(txs.map((tx) => tx.id), e.target.checked)}
+        className="h-4 w-4 accent-cyan-400"
+      />
+      {children}
+    </label>
   );
 }
 

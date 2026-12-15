@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
-import { type Account, type BudgetWithSpending, type SavingsGoal, type Transaction } from "@/lib/api";
+import { type Account, type BudgetWithSpending, type MoneyData, type SavingsGoal, type TaxClaim, type Transaction } from "@/lib/api";
 import { isRefund, monthKey } from "@/lib/finance";
 import {
   balanceBefore,
@@ -16,9 +16,14 @@ import {
   sum,
   type Bill,
 } from "@/lib/insights";
+import { cardBill, dayOf, daysBetween, dueText, shortDay, upcoming } from "@/lib/commitments";
+import { balancesByPerson, leftOn } from "@/lib/shares";
 import { COLORS, formatRM } from "@/app/dashboard/charts";
+import { UpcomingRow } from "@/app/commitments/CommitmentForms";
 import { type Drilldown } from "@/app/dashboard/TransactionsModal";
 import SavingsGoals from "@/app/monthly/SavingsGoals";
+import { readSkippedSuggestions, reliefsFor, suggestClaims, totalRelief } from "@/lib/taxRelief";
+import { readEaClaims } from "@/lib/taxFiling";
 
 export type PlanTab = "spend" | "save" | "owe";
 type Tab = PlanTab;
@@ -29,6 +34,9 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 // Categories shown as rings against your usual month when no budgets are set.
 const USUAL_RINGS = 5;
+// Days ahead, and rows, on the "Coming up" card.
+const AHEAD = 14;
+const COMING_SHOWN = 5;
 
 const shortDate = (date: string) => new Date(date).toLocaleDateString("en-MY", { day: "numeric", month: "short" });
 
@@ -36,18 +44,27 @@ export default function PlanView({
   accounts,
   transactions,
   budgets,
+  budgetEnd = null,
   initialTab = "spend",
   goals,
   onGoalsChange,
+  taxClaims = null,
+  money = null,
   ownerFirstName,
   onDrill,
 }: {
   accounts: Account[];
   transactions: Transaction[];
   budgets: BudgetWithSpending[];
+  // When this month's budgets end, if your month starts on payday.
+  budgetEnd?: string | null;
   initialTab?: Tab;
   goals: SavingsGoal[] | null;
   onGoalsChange: (goals: SavingsGoal[]) => void;
+  // This year's tax relief claims; null when they couldn't be loaded.
+  taxClaims?: TaxClaim[] | null;
+  // Planned payments, instalments and shared bills; null when they couldn't be loaded.
+  money?: MoneyData | null;
   ownerFirstName: string;
   onDrill: (drill: Drilldown) => void;
 }) {
@@ -123,6 +140,7 @@ export default function PlanView({
         const startOfMonth = balanceBefore(a, transactions.filter((tx) => keyOf(tx) >= nowKey));
         return {
           account: a,
+          bill: a.type === "CREDIT_CARD" ? cardBill(a, transactions) : null,
           owed: Math.max(-Number(a.balance), 0),
           owedAtStart: Math.max(-startOfMonth, 0),
           paidThisMonth: sum(monthPaid),
@@ -154,6 +172,11 @@ export default function PlanView({
   const overall = budgets.find((b) => !b.category) ?? null;
   const categoryBudgets = budgets.filter((b) => b.category);
   const incomeBase = Math.max(p.income, p.usualIncome);
+  const coming = money ? upcoming({ ...money, accounts, transactions }, AHEAD) : [];
+  const people = balancesByPerson(money?.shares ?? []);
+  const budgetDays = budgetEnd ? Math.max(daysBetween(dayOf(new Date()), dayOf(budgetEnd)) - 1, 0) : daysLeft;
+  const friendsNet = people.reduce((s, x) => s + x.net, 0);
+  const claiming = (money?.shares ?? []).filter((s) => s.kind === "CLAIM").reduce((s, c) => s + leftOn(c), 0);
 
   return (
     <div className="mt-8 space-y-6">
@@ -205,7 +228,7 @@ export default function PlanView({
             }
             subtitle={
               budgets.length > 0
-                ? `${formatRM(overall ? overall.amount : categoryBudgets.reduce((s, b) => s + b.amount, 0))} budget · ${daysLeft} ${daysLeft === 1 ? "day" : "days"} left in ${monthLabel}`
+                ? `${formatRM(overall ? overall.amount : categoryBudgets.reduce((s, b) => s + b.amount, 0))} budget · ${budgetDays} ${budgetDays === 1 ? "day" : "days"} left${budgetDays === daysLeft ? ` in ${monthLabel}` : ", until payday"}`
                 : `No budgets yet, so each ring is against your usual month (average of the 3 before) · ${daysLeft} days left`
             }
           >
@@ -242,6 +265,25 @@ export default function PlanView({
             </div>
           </Card>
 
+          {coming.length > 0 && (
+            <Card
+              title="Coming up"
+              right={
+                <Link href="/commitments" className="text-sm font-medium text-cyan-300 hover:underline">
+                  See all
+                </Link>
+              }
+              subtitle={`Planned payments, instalments and card bills in the next ${AHEAD} days`}
+            >
+              <ul className="divide-y divide-white/5">
+                {coming.slice(0, COMING_SHOWN).map((u) => (
+                  <UpcomingRow key={u.key} item={u} />
+                ))}
+              </ul>
+              {coming.length > COMING_SHOWN && <p className="mt-2 text-xs text-slate-400">and {coming.length - COMING_SHOWN} more</p>}
+            </Card>
+          )}
+
           {/* Regular payments */}
           <Card
             title="Subscriptions & bills"
@@ -263,14 +305,17 @@ export default function PlanView({
       )}
 
       {tab === "save" && (
-        <SavingsGoals
-          month={nowKey}
-          accounts={accounts}
-          transactions={transactions}
-          goals={goals}
-          onGoalsChange={onGoalsChange}
-          onDrill={onDrill}
-        />
+        <>
+          <SavingsGoals
+            month={nowKey}
+            accounts={accounts}
+            transactions={transactions}
+            goals={goals}
+            onGoalsChange={onGoalsChange}
+            onDrill={onDrill}
+          />
+          {taxClaims && <TaxReliefCard claims={taxClaims} transactions={transactions} />}
+        </>
       )}
 
       {tab === "owe" && (
@@ -303,6 +348,12 @@ export default function PlanView({
                               : "No payments yet"}
                           {c.owedAtStart > 0 ? ` · ${formatRM(c.owedAtStart)} owed on the 1st` : ""}
                         </span>
+                        {c.bill && c.bill.payable > 0.005 && (
+                          <span className="block truncate text-xs text-amber-300">
+                            ! {formatRM(c.bill.payable)} left on the {shortDay(c.bill.closedOn)} statement
+                            {c.bill.due && `, due ${dueText(c.bill.due)}`}
+                          </span>
+                        )}
                       </span>
                       <span className="shrink-0 text-right">
                         <span className="block font-semibold tabular-nums text-white">{formatRM(c.owed)}</span>
@@ -314,6 +365,24 @@ export default function PlanView({
               </ul>
             )}
           </Card>
+
+          {money && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <LinkCard
+                href="/owed"
+                title="Split bills & claims"
+                value={`${friendsNet + claiming < 0 ? "-" : "+"}${formatRM(Math.abs(friendsNet + claiming))}`}
+                text={
+                  people.length === 0 && claiming === 0
+                    ? "Nothing waiting. Share a bill or claim an expense back"
+                    : [people.length > 0 && `${people.length} ${people.length === 1 ? "friend" : "friends"}`, claiming > 0 && `${formatRM(claiming)} in claims`]
+                        .filter(Boolean)
+                        .join(" · ")
+                }
+              />
+              <LinkCard href="/commitments" title="Instalments & loans" value="See what's left" text="Every plan, what's left on it and when it ends" />
+            </div>
+          )}
 
           <Card
             title="Who owes you"
@@ -379,6 +448,56 @@ function Card({ title, subtitle, right, children }: { title: string; subtitle?: 
       {subtitle && <p className="mt-1 text-sm text-slate-400">{subtitle}</p>}
       <div className="mt-4">{children}</div>
     </section>
+  );
+}
+
+// This year's tax relief at a glance, linking to the tracker.
+function TaxReliefCard({ claims, transactions }: { claims: TaxClaim[]; transactions: Transaction[] }) {
+  const now = new Date();
+  const year = now.getFullYear();
+  const { reliefs } = reliefsFor(year);
+  const yearClaims = claims.filter((c) => c.year === year);
+  const relief = reliefs
+    .filter((r) => r.kind !== "rebate")
+    .reduce((s, r) => s + totalRelief(r, yearClaims.filter((c) => c.relief === r.key), null).counted, 0);
+  const skipped = new Set(readSkippedSuggestions());
+  const toCheck = suggestClaims(transactions, claims, year, readEaClaims(year)).filter((s) => !skipped.has(s.key)).length;
+  const daysLeft = Math.ceil((new Date(year, 11, 31, 23, 59, 59).getTime() - now.getTime()) / 86_400_000);
+
+  return (
+    <Link
+      href="/tax"
+      className="block rounded-[2rem] border border-white/10 bg-white/5 p-4 transition hover:border-cyan-400/40 hover:bg-white/[0.07] sm:p-6"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <h2 className="text-xs font-semibold uppercase tracking-[0.15em] text-slate-400">Tax relief · YA {year}</h2>
+        <span aria-hidden className="text-slate-400">→</span>
+      </div>
+      <p className="mt-3 text-2xl font-semibold tabular-nums">{formatRM(relief)}</p>
+      <p className="mt-1 text-sm text-slate-400">
+        {toCheck > 0 ? (
+          <span className="text-amber-300">
+            ! {toCheck} {toCheck === 1 ? "payment" : "payments"} in your spending may be claimable
+          </span>
+        ) : (
+          "Nothing new to check in your spending"
+        )}
+        {daysLeft <= 31 && <> · {daysLeft} days left to spend on reliefs this year</>}
+      </p>
+    </Link>
+  );
+}
+
+function LinkCard({ href, title, value, text }: { href: string; title: string; value: string; text: string }) {
+  return (
+    <Link href={href} className="block rounded-[2rem] border border-white/10 bg-white/5 p-4 transition hover:border-cyan-400/40 hover:bg-white/[0.07] sm:p-6">
+      <div className="flex items-start justify-between gap-3">
+        <h2 className="text-xs font-semibold uppercase tracking-[0.15em] text-slate-400">{title}</h2>
+        <span aria-hidden className="text-slate-400">→</span>
+      </div>
+      <p className="mt-3 text-xl font-semibold tabular-nums">{value}</p>
+      <p className="mt-1 text-sm text-slate-400">{text}</p>
+    </Link>
   );
 }
 

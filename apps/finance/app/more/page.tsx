@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import AppNav from "@/app/components/AppNav";
+import BackupButton from "./BackupButton";
 
 // Everything that isn't a main tab, as a grid of shortcuts.
 
@@ -78,6 +79,38 @@ const SECTIONS: { title: string; items: { href: string; label: string; hint: str
         ),
       },
       {
+        href: "/commitments",
+        label: "Planned & owing",
+        hint: "Instalments, loans, what's due",
+        icon: icon(
+          <>
+            <rect x="3" y="5" width="18" height="16" rx="2" />
+            <path d="M16 3v4M8 3v4M3 10h18M8.5 15.5l2.5 2.5 4.5-5" />
+          </>
+        ),
+      },
+      {
+        href: "/owed",
+        label: "Split & claims",
+        hint: "Money coming back to you",
+        icon: icon(
+          <>
+            <path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5" />
+          </>
+        ),
+      },
+      {
+        href: "/albums",
+        label: "Albums",
+        hint: "Trips and events",
+        icon: icon(
+          <>
+            <rect x="3" y="7" width="18" height="13" rx="2.5" />
+            <path d="M6 4h12M7 17l4-4.5 3 3 2-2 3 3.5" />
+          </>
+        ),
+      },
+      {
         href: "/monthly",
         label: "Monthly",
         hint: "One month at a glance",
@@ -94,10 +127,54 @@ const SECTIONS: { title: string; items: { href: string; label: string; hint: str
     title: "Tools",
     items: [
       {
+        href: "/hours",
+        label: "Work hours",
+        hint: "Prices in hours of your life",
+        icon: icon(
+          <>
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 7v5.2l3.4 2" />
+          </>
+        ),
+      },
+      {
+        href: "/items",
+        label: "Things you own",
+        hint: "What they cost per day",
+        icon: icon(
+          <>
+            <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" />
+            <path d="M4 7.5l8 4.5 8-4.5M12 12v9" />
+          </>
+        ),
+      },
+      {
+        href: "/categories",
+        label: "Categories",
+        hint: "Add your own",
+        icon: icon(
+          <>
+            <path d="M3 12V4h8l10 10-8 8z" />
+            <path d="M7.5 8.5h0" />
+          </>
+        ),
+      },
+      {
         href: "/health",
         label: "Health score",
         hint: "How your money is doing",
         icon: icon(<path d="M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z" />),
+      },
+      {
+        href: "/tax",
+        label: "Tax",
+        hint: "Reliefs, refund and MyTax figures",
+        icon: icon(
+          <>
+            <path d="M6 3h9l3 3v15l-3-1.5L12 21l-3-1.5L6 21V3z" />
+            <path d="M9 14l6-6M9.5 8.5h0M14.5 13.5h0" />
+          </>
+        ),
       },
       {
         href: "/tools/loan",
@@ -161,6 +238,13 @@ export default function MorePage() {
             </ul>
           </section>
         ))}
+
+        <section className="mt-10 border-t border-white/10 pt-6" aria-labelledby="more-backup">
+          <h2 id="more-backup" className="mb-4 text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
+            Your data
+          </h2>
+          <BackupButton />
+        </section>
       </div>
     </main>
   );

@@ -8,26 +8,38 @@ import {
   getBudgets,
   getGoals,
   getMe,
+  getMoney,
+  getTaxClaims,
   getTransactions,
   type Account,
   type BudgetWithSpending,
+  type MoneyData,
   type SavingsGoal,
+  type TaxClaim,
   type Transaction,
 } from "@/lib/api";
-import { monthKey } from "@/lib/finance";
 import AppNav from "@/app/components/AppNav";
+import { currentMonth, usePreferences } from "@/lib/preferences";
 import TransactionsModal, { type Drilldown } from "@/app/dashboard/TransactionsModal";
 import PlanView, { type PlanTab } from "./PlanView";
 
 // What's coming up and what's owed: regular payments due each month,
 // budgets, savings goals, card balances and money lent out.
 export default function PlanPage() {
+  // Redraws amounts when the hours-of-work switch is flipped.
+  usePreferences();
   const router = useRouter();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [budgets, setBudgets] = useState<BudgetWithSpending[]>([]);
+  // When this month's budgets run out: the end of the month, or payday.
+  const [budgetEnd, setBudgetEnd] = useState<string | null>(null);
   // null = goals couldn't be loaded.
   const [goals, setGoals] = useState<SavingsGoal[] | null>(null);
+  // null = tax claims couldn't be loaded.
+  const [taxClaims, setTaxClaims] = useState<TaxClaim[] | null>(null);
+  // Planned payments, instalments and shared bills; null = couldn't be loaded.
+  const [money, setMoney] = useState<MoneyData | null>(null);
   const [ownerName, setOwnerName] = useState("");
   // Links from the More page open a tab: /plan?tab=save or ?tab=owe.
   const [initialTab, setInitialTab] = useState<PlanTab>("spend");
@@ -41,16 +53,26 @@ export default function PlanPage() {
       try {
         const { user } = await getMe();
         setOwnerName(user.name);
-        const [accountsRes, transactionsRes, budgetsRes, goalsRes] = await Promise.all([
+        // The budget month can start on payday, so that setting comes first.
+        const moneyRequest = getMoney().catch(() => null);
+        const budgetRequest = moneyRequest
+          .then((m) => getBudgets(currentMonth(m?.monthStartDay ?? 1), m?.monthStartDay ?? 1))
+          .catch(() => null);
+        const [accountsRes, transactionsRes, budgetsRes, goalsRes, taxRes, moneyRes] = await Promise.all([
           getAccounts(),
           getTransactions({ all: true }),
-          getBudgets(monthKey(new Date())).catch(() => null),
+          budgetRequest,
           getGoals().catch(() => null),
+          getTaxClaims(new Date().getFullYear()).catch(() => null),
+          moneyRequest,
         ]);
+        setMoney(moneyRes);
         setAccounts(accountsRes.accounts);
         setTransactions(transactionsRes.transactions);
         setBudgets(budgetsRes?.budgets ?? []);
+        setBudgetEnd(budgetsRes?.range?.end ?? null);
         setGoals(goalsRes?.goals ?? null);
+        setTaxClaims(taxRes?.claims ?? null);
         const tab = new URLSearchParams(window.location.search).get("tab");
         if (tab === "save" || tab === "owe") setInitialTab(tab);
       } catch (err) {
@@ -80,9 +102,12 @@ export default function PlanPage() {
             accounts={accounts}
             transactions={transactions}
             budgets={budgets}
+            budgetEnd={budgetEnd}
             initialTab={initialTab}
             goals={goals}
             onGoalsChange={setGoals}
+            taxClaims={taxClaims}
+            money={money}
             ownerFirstName={ownerName.trim().split(/\s+/)[0]?.toUpperCase() ?? ""}
             onDrill={setDrill}
           />

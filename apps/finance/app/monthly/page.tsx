@@ -16,6 +16,7 @@ import {
 } from "@/lib/api";
 import { monthKey } from "@/lib/finance";
 import AppNav from "@/app/components/AppNav";
+import { usePreferences } from "@/lib/preferences";
 import TransactionsModal, { type Drilldown } from "@/app/dashboard/TransactionsModal";
 import MonthView from "./MonthView";
 
@@ -23,6 +24,8 @@ import MonthView from "./MonthView";
 // budget, bills, cards & loans and savings goals. The Dashboard keeps the
 // month-by-month trends.
 export default function MonthlyPage() {
+  // Redraws amounts when the hours-of-work switch is flipped.
+  usePreferences();
   const router = useRouter();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);

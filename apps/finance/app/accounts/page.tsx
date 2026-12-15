@@ -7,14 +7,20 @@ import {
   ApiError,
   createAccount,
   getAccounts,
+  getArchivedAccounts,
   getMe,
   getTransactions,
+  updateAccount,
   type Account,
   type AccountType,
   type Transaction,
 } from "@/lib/api";
 import { displayPayee, isLockedSavings, monthKey } from "@/lib/finance";
+import { cardBill, dueText, shortDay } from "@/lib/commitments";
+import { hoursText, usePreferences } from "@/lib/preferences";
 import AppNav from "@/app/components/AppNav";
+import { messageOf, smallClass } from "@/app/components/ui";
+import AccountEditor from "./AccountEditor";
 
 const ACCOUNT_TYPES: AccountType[] = ["CHECKING", "SAVINGS", "CASH", "CREDIT_CARD", "INVESTMENT", "LOAN", "OTHER"];
 
@@ -55,8 +61,10 @@ const GROUPS: { id: string; label: string; test: (a: Account) => boolean }[] = [
 
 const RENDER_ORDER = ["spend", "pots", "cards", "locked"];
 
-function formatMoney(amount: number, currency: string) {
-  return new Intl.NumberFormat("en-MY", { style: "currency", currency }).format(amount);
+// `date` picks the pay rate when amounts are shown in hours of work.
+function formatMoney(amount: number, currency: string, date?: string) {
+  const hours = currency === "MYR" ? hoursText(amount, date) : null;
+  return hours ?? new Intl.NumberFormat("en-MY", { style: "currency", currency }).format(amount);
 }
 
 function formatType(type: AccountType) {
@@ -80,6 +88,10 @@ export default function AccountsPage() {
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hidden, setHidden] = useState(false);
+  const [archived, setArchived] = useState<Account[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
+  usePreferences();
 
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState("");
@@ -95,8 +107,13 @@ export default function AccountsPage() {
     async function load() {
       try {
         await getMe();
-        const [res, txRes] = await Promise.all([getAccounts(), getTransactions({ all: true }).catch(() => null)]);
+        const [res, txRes, archivedRes] = await Promise.all([
+          getAccounts(),
+          getTransactions({ all: true }).catch(() => null),
+          getArchivedAccounts().catch(() => null),
+        ]);
         setAccounts(res.accounts);
+        setArchived(archivedRes?.accounts ?? []);
         setTransactions(txRes?.transactions ?? []);
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
@@ -120,7 +137,7 @@ export default function AccountsPage() {
   }
 
   const primaryCurrency = accounts[0]?.currency ?? "MYR";
-  const money = (value: number, currency = primaryCurrency) => (hidden ? "RM ••••" : formatMoney(value, currency));
+  const money = (value: number, currency = primaryCurrency, date?: string) => (hidden ? "RM ••••" : formatMoney(value, currency, date));
 
   const totals = useMemo(() => {
     let assets = 0;
@@ -165,6 +182,35 @@ export default function AccountsPage() {
   }, [transactions]);
 
   const selected = accounts.find((a) => a.id === selectedId) ?? null;
+  const editing = accounts.find((a) => a.id === editingId) ?? null;
+
+  // An edit can also archive the account, or add a transaction to it.
+  function saved(account: Account, ledger?: boolean) {
+    setEditingId(null);
+    if (account.isArchived) {
+      setAccounts((prev) => prev.filter((a) => a.id !== account.id));
+      setArchived((prev) => [...prev, account]);
+      setSelectedId(null);
+    } else {
+      setAccounts((prev) => prev.map((a) => (a.id === account.id ? account : a)));
+    }
+    if (ledger) {
+      getTransactions({ all: true })
+        .then((res) => setTransactions(res.transactions))
+        .catch(() => {});
+    }
+  }
+
+  async function bringBack(id: string) {
+    setArchiveError(null);
+    try {
+      const { account } = await updateAccount(id, { isArchived: false });
+      setArchived((prev) => prev.filter((a) => a.id !== id));
+      setAccounts((prev) => [...prev, account]);
+    } catch (err) {
+      setArchiveError(messageOf(err));
+    }
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -325,12 +371,48 @@ export default function AccountsPage() {
                         ))}
                       </div>
                       {selected && list.includes(selected) && (
-                        <RecentActivity account={selected} txs={activity.get(selected.id)?.recent ?? []} money={money} />
+                        <RecentActivity
+                          account={selected}
+                          txs={activity.get(selected.id)?.recent ?? []}
+                          allTxs={transactions}
+                          money={money}
+                          onEdit={() => setEditingId(selected.id)}
+                        />
                       )}
                     </section>
                   );
                 })}
               </div>
+            )}
+
+            {archived.length > 0 && (
+              <section className="mt-8" aria-label="Archived accounts">
+                <h2 className="mb-3 font-semibold">Archived</h2>
+                <ul className="divide-y divide-white/10 rounded-[2rem] border border-white/10 bg-white/5 px-4 sm:px-6">
+                  {archived.map((a) => (
+                    <li key={a.id} className="flex items-center justify-between gap-3 py-3 text-sm">
+                      <span className="min-w-0 truncate text-slate-300">{a.name}</span>
+                      <span className="flex shrink-0 items-center gap-3">
+                        <span className="tabular-nums text-slate-400">{money(Number(a.balance), a.currency)}</span>
+                        <button type="button" onClick={() => bringBack(a.id)} aria-label={`Bring back ${a.name}`} className={smallClass}>
+                          Bring back
+                        </button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {archiveError && <p className="mt-2 text-sm text-rose-400">{archiveError}</p>}
+              </section>
+            )}
+
+            {editing && (
+              <AccountEditor
+                key={editing.id}
+                account={editing}
+                types={ACCOUNT_TYPES.map((t) => ({ id: t, label: formatType(t) }))}
+                onSaved={saved}
+                onClose={() => setEditingId(null)}
+              />
             )}
           </>
         )}
@@ -408,20 +490,63 @@ function AccountCard({
 function RecentActivity({
   account,
   txs,
+  allTxs,
   money,
+  onEdit,
 }: {
   account: Account;
   txs: Transaction[];
-  money: (value: number, currency?: string) => string;
+  // Every transaction, to work out a card's statement.
+  allTxs: Transaction[];
+  money: (value: number, currency?: string, date?: string) => string;
+  onEdit: () => void;
 }) {
+  const bill = account.type === "CREDIT_CARD" ? cardBill(account, allTxs) : null;
   return (
     <div className="mt-4 rounded-[2rem] border border-white/10 bg-white/5 p-4 sm:p-6">
       <div className="mb-2 flex items-center justify-between gap-3">
-        <h3 className="min-w-0 truncate font-semibold">Recent · {account.name}</h3>
-        <Link href={`/transactions?account=${account.id}`} className="shrink-0 text-sm text-cyan-300 hover:underline">
-          See all
-        </Link>
+        <h3 className="min-w-0 truncate font-semibold">{account.name}</h3>
+        <div className="flex shrink-0 items-center gap-3">
+          <button type="button" onClick={onEdit} className={smallClass}>
+            Edit or fix balance
+          </button>
+          <Link href={`/transactions?account=${account.id}`} className="text-sm text-cyan-300 hover:underline">
+            See all
+          </Link>
+        </div>
       </div>
+      {bill && (
+        <div className="my-4 rounded-2xl border border-white/10 p-4">
+          <div className="grid grid-cols-2 gap-3 text-sm">
+            <div>
+              <p className="text-xs text-slate-400">Left on the {shortDay(bill.closedOn)} statement</p>
+              <p className="mt-0.5 text-lg font-semibold tabular-nums text-white">{money(bill.payable)}</p>
+              {bill.payable > 0.005 && bill.due ? (
+                <p className="text-xs text-amber-300">
+                  ! Due {shortDay(bill.due)}, {dueText(bill.due)}
+                </p>
+              ) : bill.payable <= 0.005 ? (
+                <p className="text-xs text-emerald-400">✓ Paid</p>
+              ) : null}
+            </div>
+            <div>
+              <p className="text-xs text-slate-400">Spent since then</p>
+              <p className="mt-0.5 text-lg font-semibold tabular-nums text-white">{money(bill.since)}</p>
+              <p className="text-xs text-slate-400">On the bill closing {shortDay(bill.nextClose)}</p>
+            </div>
+          </div>
+          {bill.payable > 0.005 && (
+            <Link href={`/transactions/new?to=${account.id}&amount=${bill.payable.toFixed(2)}`} className="mt-3 inline-block text-sm text-cyan-300 hover:underline">
+              Record a payment →
+            </Link>
+          )}
+        </div>
+      )}
+      {account.type === "CREDIT_CARD" && !bill && (
+        <p className="my-3 text-sm text-slate-400">Add the statement day with Edit to see what&apos;s due and when.</p>
+      )}
+      {account.notes && <p className="my-3 whitespace-pre-wrap text-sm text-slate-300">{account.notes}</p>}
+      <p className="text-xs font-semibold uppercase tracking-[0.15em] text-slate-400">Recent</p>
       {txs.length === 0 ? (
         <p className="py-4 text-sm text-slate-400">No transactions yet.</p>
       ) : (
@@ -448,7 +573,7 @@ function RecentActivity({
                 </span>
                 <span className={`shrink-0 text-sm font-semibold tabular-nums ${incoming ? "text-emerald-400" : tx.type === "TRANSFER" ? "text-slate-200" : "text-rose-400"}`}>
                   {incoming ? "+" : "-"}
-                  {money(Number(tx.amount), tx.currency)}
+                  {money(Number(tx.amount), tx.currency, tx.date)}
                 </span>
               </li>
             );

@@ -13,6 +13,15 @@ export function monthKey(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
+// A picked day ("YYYY-MM-DD") and optional time ("HH:mm") as the moment to
+// save. Without a time that's local midnight, like the statement imports, so
+// no made-up hour shows up later.
+export function toMoment(day: string, time = "") {
+  const [y, m, d] = day.split("-").map(Number);
+  const [h, min] = time ? time.split(":").map(Number) : [0, 0];
+  return new Date(y, m - 1, d, h, min).toISOString();
+}
+
 export function monthLabel(key: string) {
   const [y, m] = key.split("-").map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString("en-MY", { month: "short", year: "2-digit" });
@@ -82,8 +91,10 @@ export function isUntrackedTransfer(tx: Transaction) {
   return /untracked account/i.test(tx.description ?? "");
 }
 
+// Money back for something you paid: a shop's refund, or a row marked as
+// coming back (a friend's share, a work claim). It comes off spending.
 export function isRefund(tx: Transaction) {
-  return /\b(refund|reversal|reverses)\b/i.test(`${tx.description ?? ""} ${tx.merchant ?? ""}`);
+  return tx.isPayback === true || /\b(refund|reversal|reverses)\b/i.test(`${tx.description ?? ""} ${tx.merchant ?? ""}`);
 }
 
 export function displayPayee(tx: Transaction) {

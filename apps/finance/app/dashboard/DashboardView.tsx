@@ -25,6 +25,7 @@ import {
   REST_COLOR,
   formatRM,
 } from "./charts";
+import { usePreferences } from "@/lib/preferences";
 import TransactionsModal, { type Drilldown } from "./TransactionsModal";
 
 type Range = "6m" | "12m" | "ytd" | "all";
@@ -129,6 +130,7 @@ export default function DashboardView({
   ownerName?: string;
 }) {
   const ownerFirstName = ownerName.trim().split(/\s+/)[0]?.toUpperCase() ?? "";
+  const money = usePreferences().format;
   const [range, setRange] = useState<Range>("12m");
   const [includeLocked, setIncludeLocked] = useState(false);
   const [spendView, setSpendView] = useState<"merchant" | "category" | "account">("merchant");
@@ -406,7 +408,7 @@ export default function DashboardView({
     const ownIn = ownTransfers.filter((tx) => tx.type === "INCOME").reduce((s, tx) => s + Number(tx.amount), 0);
     if (ownOut + ownIn > 0) {
       insights.push(
-        `${formatRM(ownOut)} sent to and ${formatRM(ownIn)} received from your own accounts outside the tracker are left out of income and spending.`
+        `${money(ownOut)} sent to and ${money(ownIn)} received from your own accounts outside the tracker are left out of income and spending.`
       );
     }
 
@@ -448,7 +450,7 @@ export default function DashboardView({
       insights,
       expenseCount: expenses.length,
     };
-  }, [accounts, transactions, range, includeLocked, ownerFirstName, categorySlots]);
+  }, [accounts, transactions, range, includeLocked, ownerFirstName, categorySlots, money]);
 
   const monthLabels = analysis.months.map(monthLabel);
   const rangeLabel = RANGES.find((r) => r.id === range)!.label.toLowerCase();

@@ -1,38 +1,58 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import { type Account, type Transaction } from "@/lib/api";
+import { type Account, type Feeling, type Transaction } from "@/lib/api";
+import { addPeriods, daysBetween, today } from "@/lib/commitments";
+import { currentMonth, monthRange, usePreferences } from "@/lib/preferences";
+import { FEELINGS } from "@/app/components/ui";
+import MonthStart from "@/app/components/MonthStart";
 import { isLockedSavings, isOwnTransfer, isRefund } from "@/lib/finance";
 import { categoryOf, sum } from "@/lib/insights";
 import { COLORS, ChartCard, Legend, formatCompactRM, formatRM } from "@/app/dashboard/charts";
 import { type Drilldown } from "@/app/dashboard/TransactionsModal";
 
-// A report for one week, month, quarter or year: totals, how fast the money
-// went compared with the period before, and where it went. KWSP, Tabung Haji
-// and moves between your own accounts are left out unless you pick that bank.
+// A report for one week, month, quarter or year, or any dates you pick:
+// totals, how fast the money went compared with the period before, and where
+// it went. KWSP, Tabung Haji and moves between your own accounts are left out
+// unless you pick that bank. Months can start on payday.
 
-type Kind = "week" | "month" | "quarter" | "year";
+type Kind = "week" | "month" | "quarter" | "year" | "custom";
 const KINDS: { id: Kind; label: string }[] = [
   { id: "week", label: "Week" },
   { id: "month", label: "Month" },
   { id: "quarter", label: "Quarter" },
   { id: "year", label: "Year" },
+  { id: "custom", label: "Dates" },
 ];
+// Categories you've chosen to leave out, remembered on this device.
+const EXCLUDED_KEY = "finance:report-excluded";
 const DAY = 86_400_000;
 // Periods shown in each account's sparkline (this one included).
 const SPARK = 6;
 
 type Range = { start: Date; end: Date };
 
-function rangeOf(kind: Kind, offset: number, now = new Date()): Range {
+type Options = { startDay: number; from: string; to: string };
+
+function rangeOf(kind: Kind, offset: number, now: Date, { startDay, from, to }: Options): Range {
   const y = now.getFullYear();
   const m = now.getMonth();
+  if (kind === "custom") {
+    // Both days included; the one before is just as long.
+    const length = Math.max(daysBetween(from, to) + 1, 1);
+    const [fy, fm, fd] = from.split("-").map(Number);
+    return { start: new Date(fy, fm - 1, fd + offset * length), end: new Date(fy, fm - 1, fd + (offset + 1) * length) };
+  }
   if (kind === "week") {
     // Weeks run Monday to Sunday.
     const monday = new Date(y, m, now.getDate() - ((now.getDay() + 6) % 7) + offset * 7);
     return { start: monday, end: new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 7) };
   }
-  if (kind === "month") return { start: new Date(y, m + offset, 1), end: new Date(y, m + offset + 1, 1) };
+  if (kind === "month") {
+    const [cy, cm] = currentMonth(startDay, now).split("-").map(Number);
+    const first = new Date(cy, cm - 1 + offset, 1);
+    return monthRange(first.getFullYear(), first.getMonth(), startDay);
+  }
   if (kind === "quarter") {
     const q = Math.floor(m / 3) + offset;
     return { start: new Date(y, q * 3, 1), end: new Date(y, q * 3 + 3, 1) };
@@ -51,7 +71,7 @@ const fmtDay = (d: Date, withYear = false) =>
 
 function rangeLabel(kind: Kind, r: Range) {
   const last = new Date(r.end.getTime() - DAY);
-  if (kind === "week") return `${fmtDay(r.start)} – ${fmtDay(last, true)}`;
+  if (kind === "week" || kind === "custom") return `${fmtDay(r.start)} – ${fmtDay(last, true)}`;
   if (kind === "month") return r.start.toLocaleDateString("en-MY", { month: "long", year: "numeric" });
   if (kind === "quarter") return `Q${Math.floor(r.start.getMonth() / 3) + 1} ${r.start.getFullYear()}`;
   return String(r.start.getFullYear());
@@ -60,6 +80,7 @@ function rangeLabel(kind: Kind, r: Range) {
 // Short name for the comparison period: "Nov", "Q3", "2025", "w/c 1 Dec".
 function shortLabel(kind: Kind, r: Range) {
   if (kind === "week") return `w/c ${fmtDay(r.start)}`;
+  if (kind === "custom") return "before";
   if (kind === "month") return r.start.toLocaleDateString("en-MY", { month: "short" });
   if (kind === "quarter") return `Q${Math.floor(r.start.getMonth() / 3) + 1}`;
   return String(r.start.getFullYear());
@@ -87,6 +108,36 @@ export default function ReportsView({
   const [offset, setOffset] = useState(0);
   // A bank (institution, or the account's own name), or null for everything spendable.
   const [bank, setBank] = useState<string | null>(null);
+  const { monthStartDay: startDay } = usePreferences();
+  const [from, setFrom] = useState(() => addPeriods(today(), -29, "DAILY"));
+  const [to, setTo] = useState(today);
+  const [excluded, setExcluded] = useState<string[]>([]);
+  const [choosing, setChoosing] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(EXCLUDED_KEY) ?? "[]");
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from this device
+      if (Array.isArray(saved)) setExcluded(saved.filter((s) => typeof s === "string"));
+    } catch {
+      // Nothing saved, or private browsing.
+    }
+  }, []);
+
+  function toggleExcluded(name: string | null) {
+    const next = name === null ? [] : excluded.includes(name) ? excluded.filter((n) => n !== name) : [...excluded, name];
+    setExcluded(next);
+    try {
+      localStorage.setItem(EXCLUDED_KEY, JSON.stringify(next));
+    } catch {
+      // Still applies until the page is closed.
+    }
+  }
+
+  const categoryNames = useMemo(
+    () => [...new Set(transactions.filter((tx) => tx.type === "EXPENSE").map(categoryOf))].sort((a, b) => a.localeCompare(b)),
+    [transactions]
+  );
 
   const bankOf = useMemo(() => {
     const byId = new Map(accounts.map((a) => [a.id, a.institution?.trim() || a.name]));
@@ -106,14 +157,20 @@ export default function ReportsView({
 
   const r = useMemo(() => {
     const now = new Date();
-    const range = rangeOf(kind, offset, now);
-    const prevRange = rangeOf(kind, offset - 1, now);
-    const isCurrent = offset === 0;
+    const options = { startDay, from, to };
+    const range = rangeOf(kind, offset, now, options);
+    const prevRange = rangeOf(kind, offset - 1, now, options);
+    const isCurrent = now < range.end;
     const length = daysIn(range);
-    const elapsed = isCurrent ? Math.min(Math.floor((now.getTime() - range.start.getTime()) / DAY) + 1, length) : length;
+    const elapsed = isCurrent ? Math.min(Math.max(Math.floor((now.getTime() - range.start.getTime()) / DAY) + 1, 0), length) : length;
 
     const locked = new Set(accounts.filter((a) => isLockedSavings(a)).map((a) => a.id));
-    const scoped = transactions.filter((tx) => (bank ? bankOf(tx.account) === bank : !locked.has(tx.account.id)));
+    const skip = new Set(excluded);
+    const scoped = transactions.filter(
+      (tx) =>
+        (bank ? bankOf(tx.account) === bank : !locked.has(tx.account.id)) &&
+        !(skip.size && (tx.type === "EXPENSE" || isRefund(tx)) && skip.has(categoryOf(tx)))
+    );
     const flows = scoped.filter((tx) => !isOwnTransfer(tx, ownerFirstName));
     const cur = split(flows.filter((tx) => inRange(tx, range)));
     const prev = split(flows.filter((tx) => inRange(tx, prevRange)));
@@ -143,7 +200,7 @@ export default function ReportsView({
 
     // Each account's purchases this period, its usual over the periods
     // before (only ones the tracker has data for) and a sparkline.
-    const sparkRanges = Array.from({ length: SPARK }, (_, i) => rangeOf(kind, offset - (SPARK - 1 - i), now)).filter(
+    const sparkRanges = Array.from({ length: SPARK }, (_, i) => rangeOf(kind, offset - (SPARK - 1 - i), now, options)).filter(
       (rg) => rg.end.toISOString() > firstDate
     );
     const byAccount = new Map<string, { account: Transaction["account"]; txs: Transaction[] }>();
@@ -179,6 +236,9 @@ export default function ReportsView({
       return [...map].map(([name, list]) => ({ name, txs: list, value: sum(list) })).sort((a, b) => b.value - a.value);
     };
     const categories = group(cur.expenses, categoryOf);
+    const felt = (feeling: Feeling | null) => cur.expenses.filter((tx) => (tx.feeling ?? null) === feeling);
+    const feelings = FEELINGS.map((f) => ({ ...f, txs: felt(f.id), value: sum(felt(f.id)) }));
+    const regrets = group(felt("REGRET"), categoryOf);
     const sources = group(cur.incomes, (tx) => tx.category?.name ?? "Uncategorized");
 
     // Moves between your own accounts: not spending, but worth seeing.
@@ -208,13 +268,17 @@ export default function ReportsView({
       onCredit,
       onDebit,
       categories,
+      feelings,
+      unrated: felt(null),
+      regrets,
       sources,
       moves,
       untracked,
     };
-  }, [accounts, transactions, kind, offset, bank, bankOf, ownerFirstName, firstDate]);
+  }, [accounts, transactions, kind, offset, bank, bankOf, ownerFirstName, firstDate, startDay, from, to, excluded]);
 
-  const kindWord = kind;
+  const kindWord = kind === "custom" ? "period" : kind;
+  const rated = r.feelings.reduce((s, f) => s + f.value, 0);
   const label = rangeLabel(kind, r.range);
   const prevLabel = rangeLabel(kind, r.prevRange);
   const prevShort = shortLabel(kind, r.prevRange);
@@ -231,7 +295,7 @@ export default function ReportsView({
     <div className="mt-6 space-y-6">
       {/* Period type, then which period */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div role="tablist" aria-label="Report period" className="grid grid-cols-4 rounded-full border border-white/10 bg-white/5 p-1 text-sm">
+        <div role="tablist" aria-label="Report period" className="grid grid-cols-5 rounded-full border border-white/10 bg-white/5 p-1 text-sm">
           {KINDS.map((k) => (
             <button
               key={k.id}
@@ -241,7 +305,7 @@ export default function ReportsView({
                 setKind(k.id);
                 setOffset(0);
               }}
-              className={`rounded-full px-4 py-1.5 font-medium transition ${
+              className={`rounded-full px-2 py-1.5 font-medium transition sm:px-4 ${
                 kind === k.id ? "bg-white text-slate-950" : "text-slate-300 hover:text-white"
               }`}
             >
@@ -249,6 +313,27 @@ export default function ReportsView({
             </button>
           ))}
         </div>
+        {kind === "custom" ? (
+          <div className="grid grid-cols-2 gap-2">
+            {[
+              { label: "From", value: from, min: undefined, max: to, set: setFrom },
+              { label: "To", value: to, min: from, max: today(), set: setTo },
+            ].map((d) => (
+              <label key={d.label} className="flex items-center gap-2 text-sm text-slate-400">
+                {d.label}
+                <input
+                  type="date"
+                  required
+                  value={d.value}
+                  min={d.min}
+                  max={d.max}
+                  onChange={(e) => e.target.value && d.set(e.target.value)}
+                  className="min-w-0 flex-1 rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-white outline-none focus:border-cyan-400/60"
+                />
+              </label>
+            ))}
+          </div>
+        ) : (
         <div className="flex items-center justify-between gap-2 sm:justify-end">
           <button
             type="button"
@@ -276,7 +361,45 @@ export default function ReportsView({
             ›
           </button>
         </div>
+        )}
       </div>
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        {kind === "month" && <MonthStart />}
+        <button
+          type="button"
+          onClick={() => setChoosing((c) => !c)}
+          aria-expanded={choosing}
+          className="rounded-full border border-white/10 px-3.5 py-1.5 text-sm text-slate-200 transition hover:bg-white/10"
+        >
+          {excluded.length ? `Leaving out ${excluded.length === 1 ? excluded[0] : `${excluded.length} categories`}` : "Leave out categories"}
+        </button>
+        {excluded.length > 0 && (
+          <button type="button" onClick={() => toggleExcluded(null)} className="text-sm text-cyan-300 hover:underline">
+            Count everything
+          </button>
+        )}
+      </div>
+      {choosing && (
+        <div role="group" aria-label="Categories to leave out" className="flex flex-wrap gap-2 rounded-[1.75rem] border border-white/10 bg-white/5 p-4">
+          {categoryNames.map((name) => {
+            const out = excluded.includes(name);
+            return (
+              <button
+                key={name}
+                type="button"
+                aria-pressed={out}
+                onClick={() => toggleExcluded(name)}
+                className={`rounded-full border px-3 py-1.5 text-sm transition ${
+                  out ? "border-amber-300/50 bg-amber-300/10 text-amber-200 line-through" : "border-white/10 text-slate-200 hover:bg-white/10"
+                }`}
+              >
+                {name}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Which money */}
       <div role="group" aria-label="Accounts" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
@@ -367,7 +490,7 @@ export default function ReportsView({
         </ChartCard>
 
         {/* By account */}
-        <Section title="Spending by account" subtitle={`Purchases in ${label} · sparkline shows the last ${r.sparkRanges.length} ${kind}s`}>
+        <Section title="Spending by account" subtitle={`Purchases in ${label} · sparkline shows the last ${r.sparkRanges.length} ${kindWord}s`}>
           {r.accountRows.length === 0 ? (
             <Empty />
           ) : (
@@ -383,7 +506,7 @@ export default function ReportsView({
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium text-slate-200">{a.account.name}</span>
                       <span className="block truncate text-xs text-slate-400">
-                        {a.usual !== null ? `Usually ${formatRM(a.usual)} a ${kind}` : "New"} · {a.txs.length} {a.txs.length === 1 ? "purchase" : "purchases"}
+                        {a.usual !== null ? `Usually ${formatRM(a.usual)} a ${kindWord}` : "New"} · {a.txs.length} {a.txs.length === 1 ? "purchase" : "purchases"}
                       </span>
                     </span>
                     <Sparkline values={a.series} labels={r.sparkRanges.map((rg) => rangeLabel(kind, rg))} />
@@ -446,6 +569,41 @@ export default function ReportsView({
             onPick={(row) => onDrill({ title: `${row.name} in ${label}`, transactions: row.txs })}
             good
           />
+        </Section>
+
+        {/* How it felt */}
+        <Section title="How it felt" subtitle="Tap the face next to a purchase on the Transactions page to rate it" className="lg:col-span-2">
+          {rated <= 0 ? (
+            <Empty>
+              {r.unrated.length > 0 ? `None of the ${r.unrated.length} purchases here are rated yet.` : "No purchases in this period."}
+            </Empty>
+          ) : (
+            <>
+              <div className="grid gap-3 sm:grid-cols-3">
+                {r.feelings.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    disabled={!f.txs.length}
+                    onClick={() => onDrill({ title: `${f.label}, ${label}`, transactions: f.txs })}
+                    className="rounded-2xl border border-white/10 p-3 text-left outline-none hover:bg-white/5 focus-visible:ring-1 focus-visible:ring-cyan-400 disabled:hover:bg-transparent"
+                  >
+                    <span className="text-sm text-slate-300">
+                      <span aria-hidden>{f.face}</span> {f.label} · {Math.round((f.value / rated) * 100)}%
+                    </span>
+                    <span className="mt-1 block text-lg font-semibold tabular-nums text-white">{formatRM(f.value)}</span>
+                    <span className="block text-xs text-slate-400">
+                      {f.txs.length} {f.txs.length === 1 ? "purchase" : "purchases"}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <p className="mt-3 text-sm text-slate-400">
+                {r.regrets.length > 0 && `Most regretted: ${r.regrets.slice(0, 2).map((g) => `${g.name} (${formatRM(g.value)})`).join(", ")}. `}
+                {r.unrated.length > 0 && `${r.unrated.length} not rated.`}
+              </p>
+            </>
+          )}
         </Section>
 
         {/* Transfers */}

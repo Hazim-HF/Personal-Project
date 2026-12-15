@@ -4,12 +4,15 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ApiError, getAccounts, getMe, getTransactions, type Account, type Transaction } from "@/lib/api";
 import AppNav from "@/app/components/AppNav";
+import { usePreferences } from "@/lib/preferences";
 import TransactionsModal, { type Drilldown } from "@/app/dashboard/TransactionsModal";
 import ReportsView from "./ReportsView";
 
 // Income, spending and cash flow for a week, month, quarter or year, with
 // the previous one alongside.
 export default function ReportsPage() {
+  // Redraws amounts when the hours-of-work switch is flipped.
+  usePreferences();
   const router = useRouter();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);

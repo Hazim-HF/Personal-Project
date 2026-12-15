@@ -1,5 +1,44 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## What's in the app
+
+Besides accounts, transactions, budgets, reports, the tax page and the health
+score:
+
+- **Work hours** (`/hours`): shows amounts as hours of work, from your take-home
+  pay less unpaid time and job costs. Pay is kept by month, so old purchases
+  keep the rate of their time. The clock in the header flips it. Tax and loan
+  figures always stay in RM.
+- **Edit anything** (`/transactions`): open a transaction to change, copy, split,
+  claim or delete it, or press Select to change many at once. Tap the face to
+  say how a purchase felt.
+- **Split bills and claims** (`/owed`): a bill counts in full until money comes
+  back. Money back is saved as an income row marked `isPayback` in the
+  purchase's own category, so it comes off spending and isn't income.
+- **Planned and owing** (`/commitments`): planned payments, instalments (the ones
+  in card statements are found by themselves) and loans.
+- **Albums**, **things you own** (cost per day) and **your own categories**.
+- **Card bills**: set a statement day and due date on a card to see what's due.
+- **Months from payday**: budgets and monthly reports can start on any day.
+
+Payments marked as paid aren't added to an account unless you ask, because a
+statement import would bring the same one in again.
+
+## Future enhancements
+
+1. **Auto capture from notifications.** Record a transaction as soon as a bank or
+   e-wallet payment notification arrives, instead of waiting for the monthly
+   statement import. Each one gets an amount, merchant, account and category,
+   is matched against later statement imports so nothing is counted twice, and
+   shows up on the tax page if it looks claimable. Needs a small companion on
+   the phone to forward notifications to the API (Android can read them; iOS
+   can't, so it would rely on Shortcuts automations or email alerts).
+2. **Scan receipts directly.** Take a photo of a receipt or upload one from the
+   tax claim form, read the shop, date and total from it (or from its
+   e-invoice QR code), suggest the relief, and keep the image with the claim.
+   Needs file storage for the images, kept for seven years for LHDN, and the
+   claims export would then include each receipt.
+
 ## Getting Started
 
 First, run the development server:

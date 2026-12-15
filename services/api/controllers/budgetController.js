@@ -4,6 +4,60 @@ const prisma = require("../prisma/client");
 // are computed in UTC+8 to keep the 1st and last day in the right month.
 const TZ_OFFSET = "+08:00";
 
+const PERIODS = ["WEEKLY", "MONTHLY", "YEARLY"];
+const PERIOD_WORD = { WEEKLY: "weekly", MONTHLY: "monthly", YEARLY: "yearly" };
+
+// Midnight in Malaysia on a day; days past the month's end roll over.
+function localMidnight(year, monthIndex, day) {
+  const d = new Date(Date.UTC(year, monthIndex, day));
+  return new Date(`${d.toISOString().slice(0, 10)}T00:00:00${TZ_OFFSET}`);
+}
+
+// The month that starts on payday: "2026-12" from day 25 runs 25 Dec to
+// 24 Jan. A month too short for the day starts on its last day.
+function paydayRange(month, startDay) {
+  const [year, number] = month.split("-").map(Number);
+  const startOf = (y, m) => localMidnight(y, m, Math.min(startDay, new Date(Date.UTC(y, m + 1, 0)).getUTCDate()));
+  const next = new Date(Date.UTC(year, number, 1));
+  return { start: startOf(year, number - 1), end: startOf(next.getUTCFullYear(), next.getUTCMonth()) };
+}
+
+// This week (from Monday) or this calendar year, in Malaysian time.
+function currentRange(period) {
+  const now = new Date(Date.now() + 8 * 60 * 60 * 1000);
+  const [y, m, d] = [now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()];
+  if (period === "YEARLY") return { start: localMidnight(y, 0, 1), end: localMidnight(y + 1, 0, 1) };
+  const monday = d - ((now.getUTCDay() + 6) % 7);
+  return { start: localMidnight(y, m, monday), end: localMidnight(y, m, monday + 7) };
+}
+
+// Spending by category id (null = uncategorized). Money marked as coming
+// back, like a friend's share of a bill, is taken off the category it's in.
+async function spendingIn(userId, range) {
+  const inRange = { userId, date: { gte: range.start, lt: range.end } };
+  const [spent, back] = await Promise.all([
+    prisma.transaction.groupBy({
+      by: ["categoryId"],
+      where: { ...inRange, type: "EXPENSE" },
+      _sum: { amount: true },
+      _count: true,
+    }),
+    prisma.transaction.groupBy({
+      by: ["categoryId"],
+      where: { ...inRange, type: "INCOME", isPayback: true },
+      _sum: { amount: true },
+    }),
+  ]);
+  const out = new Map(spent.map((g) => [g.categoryId, { spent: Number(g._sum.amount || 0), count: g._count }]));
+  for (const g of back) {
+    const entry = out.get(g.categoryId) ?? { spent: 0, count: 0 };
+    out.set(g.categoryId, { ...entry, spent: entry.spent - Number(g._sum.amount || 0) });
+  }
+  return out;
+}
+
+const totalOf = (spending) => [...spending.values()].reduce((sum, s) => sum + s.spent, 0);
+
 function monthRange(month) {
   const match = /^(\d{4})-(\d{2})$/.exec(month || "");
   if (!match) return null;
@@ -40,29 +94,31 @@ function parseAmount(amount) {
 
 // Budgets are standing monthly limits: each one applies to every month, and
 // the month query only decides which month's spending they're compared with.
+// ?startDay=25 makes that month start on payday. Weekly and yearly budgets
+// come separately, measured against the week or year you're in.
 async function listBudgets(req, res) {
-  const range = monthRange(req.query.month);
-  if (!range) {
+  const calendar = monthRange(req.query.month);
+  if (!calendar) {
     return res.status(400).json({ message: "month must be in YYYY-MM format" });
   }
+  const startDay = Number(req.query.startDay ?? 1);
+  if (!Number.isInteger(startDay) || startDay < 1 || startDay > 31) {
+    return res.status(400).json({ message: "startDay must be from 1 to 31" });
+  }
+  const range = startDay === 1 ? calendar : paydayRange(req.query.month, startDay);
 
   const userId = req.user.id;
   const inMonth = { userId, date: { gte: range.start, lt: range.end } };
 
-  const [budgets, spendingGroups, incomeTotal, categories] = await Promise.all([
+  const [allBudgets, spending, incomeTotal, categories] = await Promise.all([
     prisma.budget.findMany({
-      where: { userId, period: "MONTHLY" },
+      where: { userId },
       include: { category: categorySelect },
       orderBy: { createdAt: "asc" },
     }),
-    prisma.transaction.groupBy({
-      by: ["categoryId"],
-      where: { ...inMonth, type: "EXPENSE" },
-      _sum: { amount: true },
-      _count: true,
-    }),
+    spendingIn(userId, range),
     prisma.transaction.aggregate({
-      where: { ...inMonth, type: "INCOME" },
+      where: { ...inMonth, type: "INCOME", isPayback: false },
       _sum: { amount: true },
     }),
     prisma.category.findMany({
@@ -72,25 +128,42 @@ async function listBudgets(req, res) {
   ]);
 
   const categoriesById = new Map(categories.map((c) => [c.id, c]));
-  const spentByCategory = new Map(
-    spendingGroups.map((g) => [g.categoryId, Number(g._sum.amount || 0)])
+  const totalSpent = totalOf(spending);
+  const budgets = allBudgets.filter((b) => b.period === "MONTHLY");
+  const others = allBudgets.filter((b) => b.period !== "MONTHLY");
+  const otherPeriods = [...new Set(others.map((b) => b.period))];
+  const otherRanges = new Map(otherPeriods.map((p) => [p, currentRange(p)]));
+  const otherSpending = new Map(
+    await Promise.all(otherPeriods.map(async (p) => [p, await spendingIn(userId, otherRanges.get(p))]))
   );
-  const totalSpent = [...spentByCategory.values()].reduce((sum, v) => sum + v, 0);
 
   res.json({
     month: req.query.month,
+    range: { start: range.start, end: range.end },
     budgets: budgets.map((b) => ({
       id: b.id,
       amount: Number(b.amount),
       category: b.category,
       // An overall budget (no category) is measured against all spending.
-      spent: b.categoryId ? spentByCategory.get(b.categoryId) || 0 : totalSpent,
+      spent: b.categoryId ? spending.get(b.categoryId)?.spent || 0 : totalSpent,
     })),
-    spending: spendingGroups
-      .map((g) => ({
-        category: g.categoryId ? categoriesById.get(g.categoryId) || null : null,
-        spent: Number(g._sum.amount || 0),
-        count: g._count,
+    otherBudgets: others.map((b) => ({
+      id: b.id,
+      amount: Number(b.amount),
+      category: b.category,
+      period: b.period,
+      start: otherRanges.get(b.period).start,
+      end: otherRanges.get(b.period).end,
+      spent: b.categoryId
+        ? otherSpending.get(b.period).get(b.categoryId)?.spent || 0
+        : totalOf(otherSpending.get(b.period)),
+    })),
+    spending: [...spending]
+      .filter(([, s]) => s.count > 0)
+      .map(([categoryId, s]) => ({
+        category: categoryId ? categoriesById.get(categoryId) || null : null,
+        spent: s.spent,
+        count: s.count,
       }))
       .sort((a, b) => b.spent - a.spent),
     totals: {
@@ -101,8 +174,12 @@ async function listBudgets(req, res) {
 }
 
 async function createBudget(req, res) {
-  const { categoryId = null, amount } = req.body;
+  const { categoryId = null, amount, period = "MONTHLY" } = req.body;
   const userId = req.user.id;
+
+  if (!PERIODS.includes(period)) {
+    return res.status(400).json({ message: `period must be one of: ${PERIODS.join(", ")}` });
+  }
 
   const value = parseAmount(amount);
   if (value === null) {
@@ -117,11 +194,12 @@ async function createBudget(req, res) {
   }
 
   const duplicate = await prisma.budget.findFirst({
-    where: { userId, categoryId, period: "MONTHLY" },
+    where: { userId, categoryId, period },
   });
   if (duplicate) {
+    const word = PERIOD_WORD[period];
     return res.status(409).json({
-      message: categoryId ? "This category already has a budget" : "An overall budget already exists",
+      message: categoryId ? `This category already has a ${word} budget` : `An overall ${word} budget already exists`,
     });
   }
 
@@ -132,7 +210,7 @@ async function createBudget(req, res) {
       categoryId,
       name,
       amount: value,
-      period: "MONTHLY",
+      period,
       startDate: new Date(now.getFullYear(), now.getMonth(), 1),
     },
     include: { category: categorySelect },

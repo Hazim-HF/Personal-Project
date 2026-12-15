@@ -1,12 +1,20 @@
-const prisma = require("../prisma/client");
+const {
+  prisma,
+  TRANSACTION_TYPES,
+  FEELINGS,
+  LedgerError,
+  includeRelations,
+  applyEffects,
+  readTransaction,
+  addTransaction,
+  handled,
+  positive,
+  text,
+} = require("../lib/ledger");
 
-const TRANSACTION_TYPES = ["INCOME", "EXPENSE", "TRANSFER"];
-
-const includeRelations = {
-  account: { select: { id: true, name: true, type: true, currency: true } },
-  transferAccount: { select: { id: true, name: true, type: true } },
-  category: { select: { id: true, name: true, type: true, icon: true, color: true } },
-};
+const BULK_LIMIT = 1000;
+// Neon can take a moment to wake up; the default is 5 s.
+const TX_OPTIONS = { timeout: 20000, maxWait: 10000 };
 
 async function listTransactions(req, res) {
   // The list page shows the latest 100; analytics passes ?limit=all for the full history.
@@ -20,144 +28,154 @@ async function listTransactions(req, res) {
   res.json({ transactions });
 }
 
-async function createTransaction(req, res) {
-  const { accountId, categoryId, transferAccountId, type, amount, description, merchant, date } =
-    req.body;
-
+const createTransaction = handled(async (req, res) => {
+  const { accountId, type, amount, fee } = req.body;
   if (!accountId || !type || amount === undefined) {
-    return res.status(400).json({ message: "accountId, type and amount are required" });
+    throw new LedgerError("accountId, type and amount are required");
   }
 
-  if (!TRANSACTION_TYPES.includes(type)) {
-    return res.status(400).json({ message: `type must be one of: ${TRANSACTION_TYPES.join(", ")}` });
-  }
+  // A bank's charge on a transfer is spending, so it's saved as its own expense.
+  const charge = type === "TRANSFER" && Number(fee) > 0 ? positive(fee, "fee") : null;
 
-  const amountNum = Number(amount);
-  if (!Number.isFinite(amountNum) || amountNum <= 0) {
-    return res.status(400).json({ message: "amount must be a positive number" });
-  }
-
-  const transactionDate = date ? new Date(date) : new Date();
-  if (Number.isNaN(transactionDate.getTime())) {
-    return res.status(400).json({ message: "date is invalid" });
-  }
-
-  const account = await prisma.account.findFirst({
-    where: { id: accountId, userId: req.user.id },
-  });
-  if (!account) {
-    return res.status(404).json({ message: "Account not found" });
-  }
-
-  if (type === "TRANSFER") {
-    if (!transferAccountId || transferAccountId === accountId) {
-      return res
-        .status(400)
-        .json({ message: "transferAccountId is required and must differ from accountId" });
-    }
-
-    const destinationAccount = await prisma.account.findFirst({
-      where: { id: transferAccountId, userId: req.user.id },
-    });
-    if (!destinationAccount) {
-      return res.status(404).json({ message: "Transfer destination account not found" });
-    }
-  }
-
-  if (categoryId) {
-    const category = await prisma.category.findFirst({
-      where: { id: categoryId, OR: [{ userId: null }, { userId: req.user.id }] },
-    });
-    if (!category) {
-      return res.status(404).json({ message: "Category not found" });
-    }
-  }
-
-  const transaction = await prisma.$transaction(async (tx) => {
-    const created = await tx.transaction.create({
-      data: {
-        userId: req.user.id,
+  const transaction = await prisma.$transaction(async (db) => {
+    const created = await addTransaction(db, req.user.id, req.body);
+    if (charge !== null) {
+      await addTransaction(db, req.user.id, {
+        type: "EXPENSE",
         accountId,
-        transferAccountId: type === "TRANSFER" ? transferAccountId : null,
-        categoryId: categoryId || null,
-        type,
-        amount: amountNum,
-        currency: account.currency,
-        description: description || null,
-        merchant: merchant || null,
-        date: transactionDate,
-      },
-      include: includeRelations,
-    });
-
-    if (type === "INCOME") {
-      await tx.account.update({
-        where: { id: accountId },
-        data: { balance: { increment: amountNum } },
-      });
-    } else if (type === "EXPENSE") {
-      await tx.account.update({
-        where: { id: accountId },
-        data: { balance: { decrement: amountNum } },
-      });
-    } else if (type === "TRANSFER") {
-      await tx.account.update({
-        where: { id: accountId },
-        data: { balance: { decrement: amountNum } },
-      });
-      await tx.account.update({
-        where: { id: transferAccountId },
-        data: { balance: { increment: amountNum } },
+        amount: charge,
+        date: created.date,
+        description: `Transfer fee (to ${created.transferAccount.name})`,
       });
     }
-
     return created;
-  });
+  }, TX_OPTIONS);
 
   res.status(201).json({ transaction });
-}
+});
 
-// Only the category can be changed for now. It doesn't move money, so account
-// balances are untouched.
-async function updateTransaction(req, res) {
-  const { categoryId } = req.body;
-
-  if (categoryId === undefined) {
-    return res.status(400).json({ message: "categoryId is required (use null to clear it)" });
-  }
-
+// Changes any field; what isn't sent stays as it is. Balances follow.
+const updateTransaction = handled(async (req, res) => {
   const existing = await prisma.transaction.findFirst({
     where: { id: req.params.id, userId: req.user.id },
   });
-  if (!existing) {
-    return res.status(404).json({ message: "Transaction not found" });
-  }
+  if (!existing) throw new LedgerError("Transaction not found", 404);
 
-  if (categoryId !== null) {
-    if (existing.type === "TRANSFER") {
-      return res.status(400).json({ message: "Transfers can't have a category" });
-    }
-
-    const category = await prisma.category.findFirst({
-      where: { id: categoryId, OR: [{ userId: null }, { userId: req.user.id }] },
-    });
-    if (!category) {
-      return res.status(404).json({ message: "Category not found" });
-    }
-    if (category.type !== existing.type) {
-      return res
-        .status(400)
-        .json({ message: `Category must be an ${existing.type} category` });
-    }
-  }
-
-  const transaction = await prisma.transaction.update({
-    where: { id: existing.id },
-    data: { categoryId },
-    include: includeRelations,
-  });
+  const transaction = await prisma.$transaction(async (db) => {
+    const data = await readTransaction(db, req.user.id, req.body, existing);
+    const updated = await db.transaction.update({ where: { id: existing.id }, data, include: includeRelations });
+    await applyEffects(db, [
+      { sign: -1, row: existing },
+      { sign: 1, row: data },
+    ]);
+    return updated;
+  }, TX_OPTIONS);
 
   res.json({ transaction });
-}
+});
 
-module.exports = { listTransactions, createTransaction, updateTransaction, TRANSACTION_TYPES };
+const deleteTransaction = handled(async (req, res) => {
+  const existing = await prisma.transaction.findFirst({
+    where: { id: req.params.id, userId: req.user.id },
+  });
+  if (!existing) throw new LedgerError("Transaction not found", 404);
+
+  await prisma.$transaction(async (db) => {
+    await db.transaction.delete({ where: { id: existing.id } });
+    await applyEffects(db, [{ sign: -1, row: existing }]);
+  }, TX_OPTIONS);
+
+  res.json({ message: "Transaction deleted" });
+});
+
+// Deletes or changes many at once: { ids, delete: true } or { ids, set }.
+// A category only lands on rows of its own type, and transfers keep their
+// account. All or nothing.
+const bulkTransactions = handled(async (req, res) => {
+  const userId = req.user.id;
+  const { ids, set = {} } = req.body;
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > BULK_LIMIT) {
+    throw new LedgerError(`ids must list 1 to ${BULK_LIMIT} transactions`);
+  }
+  const rows = await prisma.transaction.findMany({ where: { id: { in: ids }, userId } });
+  if (rows.length !== new Set(ids).size) throw new LedgerError("Some transactions were not found", 404);
+
+  if (req.body.delete === true) {
+    await prisma.$transaction(async (db) => {
+      await db.transaction.deleteMany({ where: { id: { in: ids }, userId } });
+      await applyEffects(db, rows.map((row) => ({ sign: -1, row })));
+    }, TX_OPTIONS);
+    return res.json({ deleted: rows.length, transactions: [] });
+  }
+
+  await prisma.$transaction(async (db) => {
+    const all = { id: { in: ids }, userId };
+    const data = {};
+    if (set.date !== undefined) {
+      const date = new Date(set.date);
+      if (!set.date || Number.isNaN(date.getTime())) throw new LedgerError("date is invalid");
+      data.date = date;
+    }
+    if (set.description !== undefined) data.description = text(set.description, 500);
+    if (set.albumId !== undefined) {
+      if (set.albumId && !(await db.album.findFirst({ where: { id: set.albumId, userId } }))) {
+        throw new LedgerError("Album not found", 404);
+      }
+      data.albumId = set.albumId || null;
+    }
+    if (Object.keys(data).length) await db.transaction.updateMany({ where: all, data });
+
+    if (set.feeling !== undefined) {
+      if (set.feeling && !FEELINGS.includes(set.feeling)) {
+        throw new LedgerError(`feeling must be one of: ${FEELINGS.join(", ")}`);
+      }
+      await db.transaction.updateMany({
+        where: { ...all, type: { not: "TRANSFER" } },
+        data: { feeling: set.feeling || null },
+      });
+    }
+
+    if (set.categoryId !== undefined) {
+      let type = null;
+      if (set.categoryId) {
+        const category = await db.category.findFirst({
+          where: { id: set.categoryId, OR: [{ userId: null }, { userId }] },
+        });
+        if (!category) throw new LedgerError("Category not found", 404);
+        type = category.type;
+      }
+      await db.transaction.updateMany({
+        where: { ...all, type: type ?? { not: "TRANSFER" } },
+        data: { categoryId: set.categoryId || null },
+      });
+    }
+
+    if (set.accountId) {
+      const account = await db.account.findFirst({ where: { id: set.accountId, userId } });
+      if (!account) throw new LedgerError("Account not found", 404);
+      const moving = rows.filter((row) => row.type !== "TRANSFER" && row.accountId !== account.id);
+      if (moving.length) {
+        await db.transaction.updateMany({
+          where: { id: { in: moving.map((row) => row.id) }, userId },
+          data: { accountId: account.id, currency: account.currency },
+        });
+        await applyEffects(db, [
+          ...moving.map((row) => ({ sign: -1, row })),
+          ...moving.map((row) => ({ sign: 1, row: { ...row, accountId: account.id } })),
+        ]);
+      }
+    }
+  }, TX_OPTIONS);
+
+  const transactions = await prisma.transaction.findMany({ where: { id: { in: ids }, userId }, include: includeRelations });
+  res.json({ deleted: 0, transactions });
+});
+
+module.exports = {
+  listTransactions,
+  createTransaction,
+  updateTransaction,
+  deleteTransaction,
+  bulkTransactions,
+  TRANSACTION_TYPES,
+};

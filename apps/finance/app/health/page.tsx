@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ApiError, getAccounts, getMe, getTransactions, type Account, type Transaction } from "@/lib/api";
 import { isLockedSavings, isRefund, monthKey } from "@/lib/finance";
 import { detectBills, keyOf, shiftMonth, spendableTransactions, sum } from "@/lib/insights";
-import { formatRM } from "@/app/dashboard/charts";
+import { usePreferences } from "@/lib/preferences";
 import AppNav from "@/app/components/AppNav";
 
 // A 0-100 score from five plain checks on your own numbers, each explained,
@@ -64,6 +64,7 @@ export default function HealthPage() {
 
   const ownerFirstName = ownerName.trim().split(/\s+/)[0]?.toUpperCase() ?? "";
 
+  const money = usePreferences().format;
   const h = useMemo(() => {
     if (!transactions.length) return null;
     const nowKey = monthKey(new Date());
@@ -109,7 +110,7 @@ export default function HealthPage() {
         weight: 25,
         score: ramp(savingsRate, 0, 0.2),
         value: `${Math.round(savingsRate * 100)}%`,
-        detail: `Of the ${formatRM(totalIncome)} that came in over the last ${three.length} months, this much was left after spending.`,
+        detail: `Of the ${money(totalIncome)} that came in over the last ${three.length} months, this much was left after spending.`,
         tip: "20% or more scores full marks (the 20 of 50/30/20).",
         href: "/budgets",
       },
@@ -119,7 +120,7 @@ export default function HealthPage() {
         weight: 25,
         score: ramp(cushionMonths, 0.5, 6),
         value: `${cushionMonths.toFixed(1)} months`,
-        detail: `${formatRM(liquid)} in accounts you can reach (savings pots included, KWSP and Tabung Haji not) against ${formatRM(avgSpent)} spent in a usual month.`,
+        detail: `${money(liquid)} in accounts you can reach (savings pots included, KWSP and Tabung Haji not) against ${money(avgSpent)} spent in a usual month.`,
         tip: "Six months of spending scores full marks; money set aside for a goal still counts here.",
         href: "/plan?tab=save",
       },
@@ -128,7 +129,7 @@ export default function HealthPage() {
         title: "Card balances",
         weight: 20,
         score: 100 - ramp(debtShare, 0.1, 1),
-        value: formatRM(cardDebt),
+        value: money(cardDebt),
         detail: avgIncome > 0 ? `Owed on cards now, ${Math.round(debtShare * 100)}% of a usual month's income.` : "Owed on cards now.",
         tip: "Under 10% of a month's income scores full marks; paying each statement in full keeps it there.",
         href: "/plan?tab=owe",
@@ -138,7 +139,7 @@ export default function HealthPage() {
         title: "Fixed bills",
         weight: 15,
         score: 100 - ramp(billShare, 0.3, 0.6),
-        value: `${formatRM(bills)}/mo`,
+        value: `${money(bills)}/mo`,
         detail: avgIncome > 0 ? `Regular payments take ${Math.round(billShare * 100)}% of a usual month's income.` : "Regular monthly payments.",
         tip: "Up to 30% of income scores full marks; more leaves little room when something changes.",
         href: "/plan",
@@ -156,7 +157,7 @@ export default function HealthPage() {
     ];
     const total = Math.round(factors.reduce((s, f) => s + f.score * f.weight, 0) / factors.reduce((s, f) => s + f.weight, 0));
     return { factors, total, months: three.length };
-  }, [accounts, transactions, ownerFirstName]);
+  }, [accounts, transactions, ownerFirstName, money]);
 
   const overall = h ? band(h.total) : null;
   const weakest = h ? [...h.factors].sort((a, b) => a.score - b.score)[0] : null;

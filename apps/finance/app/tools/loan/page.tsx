@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import AppNav from "@/app/components/AppNav";
-import { formatRM } from "@/app/dashboard/charts";
+import { formatMYR as formatRM } from "@/app/dashboard/charts";
 
 // Monthly payment and total cost of a loan. Malaysian car and personal loans
 // usually quote a flat rate (interest on the full amount for the whole

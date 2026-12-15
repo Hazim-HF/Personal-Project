@@ -26,6 +26,10 @@ function triggerDownload(blob: Blob, filename: string) {
   URL.revokeObjectURL(url);
 }
 
+export function downloadText(text: string, filename: string, type: string) {
+  triggerDownload(new Blob([text], { type }), filename);
+}
+
 export type ExportFormat = "xlsx" | "csv";
 
 export function downloadTransactions(transactions: Transaction[], format: ExportFormat) {
