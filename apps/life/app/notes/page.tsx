@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import type { Note } from "@/lib/api";
 import { useLife, type Life } from "@/app/components/useLife";
 import { Card, Chip, Empty, Field, Loading, PageShell, Pills, PrimaryButton, SearchInput, Sheet, SheetActions, inputClass, textareaClass } from "@/app/components/ui";
@@ -73,11 +73,10 @@ export default function NotesPage() {
                     <Star on={n.pinned} label={n.pinned ? "Unpin" : "Pin to the top"} onClick={() => life.saveNote(n.id, { pinned: !n.pinned })} />
                   </div>
                   {n.body && <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-slate-300">{n.body}</p>}
-                  {n.tag && (
-                    <div className="mt-3">
-                      <Chip>{n.tag}</Chip>
-                    </div>
-                  )}
+                  <div className="mt-3 flex items-center justify-between gap-3">
+                    {n.tag ? <Chip>{n.tag}</Chip> : <span />}
+                    <CopyButton text={n.body.trim() || n.title} label={n.title || "this note"} />
+                  </div>
                 </Card>
               ))}
             </div>
@@ -87,6 +86,60 @@ export default function NotesPage() {
 
       {editing && <NoteSheet life={life} note={editing.note} tags={tags} onClose={() => setEditing(null)} />}
     </PageShell>
+  );
+}
+
+// Browsers can refuse the Clipboard API (a blocked permission, or a page that
+// isn't on https). Copying from a selected, off-screen field still works there.
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const field = document.createElement("textarea");
+    field.value = text;
+    field.readOnly = true;
+    field.style.position = "fixed";
+    field.style.opacity = "0";
+    const focused = document.activeElement;
+    document.body.append(field);
+    field.select();
+    const copied = document.execCommand("copy");
+    field.remove();
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
+    return copied;
+  }
+}
+
+// Copies a note's text (not its title), ready to paste elsewhere.
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+
+  useEffect(() => {
+    if (state === "idle") return;
+    const timer = setTimeout(() => setState("idle"), 2000);
+    return () => clearTimeout(timer);
+  }, [state]);
+
+  async function copy() {
+    setState((await copyText(text)) ? "copied" : "failed");
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={copy}
+      aria-label={`Copy ${label}`}
+      className={`shrink-0 rounded-full border px-3 py-1 text-xs transition hover:bg-white/10 ${
+        state === "copied"
+          ? "border-emerald-300/30 text-emerald-300"
+          : state === "failed"
+            ? "border-rose-300/30 text-rose-300"
+            : "border-white/10 text-slate-300"
+      }`}
+    >
+      <span aria-live="polite">{state === "copied" ? "Copied" : state === "failed" ? "Couldn't copy" : "Copy"}</span>
+    </button>
   );
 }
 
