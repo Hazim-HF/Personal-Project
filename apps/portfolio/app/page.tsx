@@ -1,3 +1,4 @@
+import DesignSection from "@/app/components/DesignSection";
 import KnowledgeSection from "@/app/components/KnowledgeSection";
 
 export default function HomePage() {
@@ -87,12 +88,13 @@ export default function HomePage() {
               </div>
             </div>
 
-            <nav className="hidden items-center gap-8 text-sm text-slate-300 md:flex">
+            <nav className="hidden items-center gap-8 text-sm text-slate-300 lg:flex">
               <a href="#about" className="transition hover:text-white">About</a>
               <a href="#work" className="transition hover:text-white">Work</a>
               <a href="#apps" className="transition hover:text-white">Apps</a>
               <a href="#skills" className="transition hover:text-white">Skills</a>
               <a href="#knowledge" className="transition hover:text-white">Knowledge</a>
+              <a href="#design" className="transition hover:text-white">Design</a>
             </nav>
 
             <a
@@ -103,9 +105,9 @@ export default function HomePage() {
             </a>
           </header>
 
-          {/* Phones: the header links are hidden, so offer the sections as chips. */}
-          <nav className="mt-3 flex flex-wrap justify-center gap-2 md:hidden" aria-label="Sections">
-            {["About", "Work", "Apps", "Skills", "Knowledge"].map((label) => (
+          {/* Phones and tablets: the header links are hidden, so offer the sections as chips. */}
+          <nav className="mt-3 flex flex-wrap justify-center gap-2 lg:hidden" aria-label="Sections">
+            {["About", "Work", "Apps", "Skills", "Knowledge", "Design"].map((label) => (
               <a
                 key={label}
                 href={`#${label.toLowerCase()}`}
@@ -306,6 +308,8 @@ export default function HomePage() {
       </section>
 
       <KnowledgeSection />
+
+      <DesignSection />
 
       <section id="contact" className="mx-auto max-w-7xl px-6 pb-20 lg:px-8">
         <div className="rounded-[2rem] border border-white/10 bg-gradient-to-r from-white/8 to-white/5 p-8 backdrop-blur-xl lg:p-12">
